@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#141517">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Sinyal">
+<title>Kripto Sinyal</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@500&display=swap" rel="stylesheet">
+<style>
+/* VOICE  çalışma aracı: sakin, yoğun, ölçü aleti gibi kesin
+   IDEA   hassas ölçü aleti: her coin −100…+100 arası bir skalada turuncu ibreyle okunur
+   PICTURE büyük yatay sinyal skalası + mum grafiği; listede her satırda küçük skala
+   COLOUR alüminyum #e9eaec / gece #141517, siyah mürekkep, turuncu ibre #ff4f00, al yeşili, sat kırmızısı
+   TYPE   Geist 600 başlık + Geist metin, rakamlar tabular
+   LAYOUT telefonda: üst çubuk, içerik, alt sekme çubuğu; 900px üstünde solda liste, sağda detay */
+:root{color-scheme:light dark;
+--bg:light-dark(#e9eaec,#141517);--panel:light-dark(#ffffff,#1c1d20);--panel2:light-dark(#f4f5f6,#232428);
+--ink:light-dark(#0c0d0e,#eef0f2);--mute:light-dark(#5b6068,#9aa0a8);--line:light-dark(#d3d5d9,#2f3136);
+--ptr:#ff4f00;--buy:light-dark(#0a8a52,#2fc27f);--sell:light-dark(#cf2f24,#ff6a5c);--hold:light-dark(#7b8088,#8d939b);
+--buyBg:light-dark(#dff3e8,#143024);--sellBg:light-dark(#fbe3df,#3a1a17);--holdBg:light-dark(#eceef0,#2a2c30);
+--warn:light-dark(#8a5a00,#ffc25c);--warnBg:light-dark(#fff2d6,#3a2c10);--r:14px}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Geist,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow-x:clip;-webkit-tap-highlight-color:transparent}
+button,input,select{font:inherit;color:inherit}
+.num{font-variant-numeric:tabular-nums;white-space:nowrap}
+.mono{font-family:"Geist Mono",ui-monospace,monospace}
+.top{position:sticky;top:0;z-index:20;display:flex;align-items:center;gap:12px;padding:10px max(16px,env(safe-area-inset-right)) 10px max(16px,env(safe-area-inset-left));padding-top:max(10px,env(safe-area-inset-top));background:color-mix(in srgb,var(--bg) 88%,transparent);backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
+.top h1{font-size:20px;line-height:1.1;margin:0;font-weight:700;letter-spacing:-.02em;display:flex;align-items:center;gap:8px}
+.top h1 svg{flex:none}
+.status{margin-left:auto;display:flex;align-items:center;gap:8px;font-size:13px;color:var(--mute)}
+.dot{width:9px;height:9px;border-radius:50%;background:var(--hold);flex:none}
+.dot.live{background:var(--buy);box-shadow:0 0 0 3px color-mix(in srgb,var(--buy) 25%,transparent)}
+.dot.demo{background:var(--warn)}
+.ib{min-width:44px;min-height:44px;border-radius:12px;border:1px solid var(--line);background:var(--panel);display:grid;place-items:center;cursor:pointer}
+.ib:focus-visible,.btn:focus-visible,.chip:focus-visible,.row:focus-visible,.tab:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--ptr);outline-offset:2px}
+.ib.spin svg{animation:sp 1s linear infinite}@keyframes sp{to{transform:rotate(360deg)}}
+.banner{margin:12px 16px 0;padding:10px 14px;border-radius:12px;background:var(--warnBg);color:var(--warn);font-size:14px}
+.banner b{color:inherit}
+main{max-width:1360px;margin:0 auto;padding:12px max(16px,env(safe-area-inset-right)) calc(88px + env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left))}
+.view{display:none}.view.on{display:block}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:16px}
+.panel+.panel,.panel+.grid2,.grid2+.panel,.grid2+.grid2{margin-top:12px}
+h2{font-size:17px;margin:0 0 10px;font-weight:600;letter-spacing:-.01em}
+h3{font-size:15px;margin:0 0 6px;font-weight:600}
+.sub{color:var(--mute);font-size:14px}
+.small{font-size:13px;color:var(--mute)}
+.chips{display:flex;gap:6px;flex-wrap:wrap}
+.chip{min-height:40px;padding:0 14px;border-radius:999px;border:1px solid var(--line);background:var(--panel);cursor:pointer;font-size:15px;font-weight:500}
+.chip[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.btn{min-height:44px;padding:0 16px;border-radius:12px;border:1px solid var(--line);background:var(--panel);cursor:pointer;font-weight:600}
+.btn.pri{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.bar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:12px}
+.bar .grow{flex:1}
+select,input[type=text],input[type=number]{min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--panel);padding:0 12px;font-size:16px}
+/* liste */
+.list{display:flex;flex-direction:column;gap:8px}
+.row{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr) auto;gap:10px 14px;align-items:center;padding:12px 14px;border-radius:var(--r);background:var(--panel);border:1px solid var(--line);cursor:pointer;text-align:left;width:100%}
+.row.sel{border-color:var(--ptr);box-shadow:inset 3px 0 0 var(--ptr)}
+.row .sym{font-weight:700;font-size:16px}
+.row .px{font-size:14px;color:var(--mute)}
+.row .scale{grid-column:1/-1}
+.pill{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;font-size:13px;font-weight:600;white-space:nowrap}
+.p-sbuy,.p-buy{background:var(--buyBg);color:var(--buy)}
+.p-ssell,.p-sell{background:var(--sellBg);color:var(--sell)}
+.p-hold{background:var(--holdBg);color:var(--hold)}
+.up{color:var(--buy)}.dn{color:var(--sell)}
+.mini{position:relative;height:16px}
+.mini .trk{position:absolute;left:0;right:0;top:7px;height:3px;border-radius:2px;background:linear-gradient(90deg,var(--sell),var(--holdBg) 40%,var(--holdBg) 60%,var(--buy))}
+.mini .tick{position:absolute;top:3px;width:1px;height:11px;background:var(--line)}
+.mini .ptr{position:absolute;top:0;width:3px;height:16px;margin-left:-1.5px;border-radius:2px;background:var(--ptr)}
+.mini .sc{position:absolute;right:0;top:-1px;font-size:12px}
+.skel{height:88px;border-radius:var(--r);background:linear-gradient(90deg,var(--panel),var(--panel2),var(--panel));background-size:200% 100%;animation:sk 1.4s infinite}@keyframes sk{to{background-position:-200% 0}}
+/* detay */
+.dhead{display:flex;align-items:flex-end;gap:12px 20px;flex-wrap:wrap;margin-bottom:12px}
+.dhead .name{font-size:clamp(30px,5vw,44px);line-height:1.05;font-weight:700;letter-spacing:-.02em;margin:0}
+.dhead .price{font-size:clamp(22px,3.6vw,30px);font-weight:600}
+.meter{position:relative;height:150px}
+.meter svg{position:absolute;inset:0;width:100%;height:100%}
+.verdict{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;margin-top:4px}
+.verdict .big{font-size:clamp(34px,6vw,52px);font-weight:700;line-height:1.05;letter-spacing:-.02em}
+.grid2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px}
+.kv{display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 14px;font-size:15px}
+.kv dt{color:var(--mute)}.kv dd{margin:0;text-align:right}
+.chart{position:relative;height:min(58vh,460px);min-height:300px;touch-action:pan-y;user-select:none}
+.chart canvas{position:absolute;inset:0;width:100%;height:100%}
+.tip{position:absolute;top:6px;left:8px;font-size:12px;color:var(--mute);pointer-events:none;background:color-mix(in srgb,var(--panel) 85%,transparent);padding:2px 6px;border-radius:6px}
+.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:13px;color:var(--mute);margin-top:6px}
+.legend i{display:inline-block;width:14px;height:3px;border-radius:2px;vertical-align:middle;margin-right:5px}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th{text-align:left;color:var(--mute);font-weight:500;font-size:13px;border-bottom:1px solid var(--line);padding:8px 6px}
+td{border-bottom:1px solid var(--line);padding:9px 6px;vertical-align:top}
+td.r,th.r{text-align:right}
+.vote{position:relative;width:90px;height:8px;border-radius:4px;background:var(--panel2);margin-top:6px}
+.vote span{position:absolute;top:0;bottom:0;border-radius:4px}
+.vote:after{content:"";position:absolute;left:50%;top:-2px;bottom:-2px;width:1px;background:var(--mute)}
+.scroll{overflow-x:auto}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(9em,1fr));gap:10px}
+.stat{background:var(--panel2);border-radius:12px;padding:10px 12px}
+.stat b{display:block;font-size:22px;font-weight:600}
+.stat span{font-size:13px;color:var(--mute)}
+.eq{position:relative;height:150px;margin-top:12px}.eq svg{position:absolute;inset:0;width:100%;height:100%}
+.note{font-size:13px;color:var(--mute);margin:10px 0 0}
+.fng{position:relative;height:190px}.fng svg{position:absolute;inset:0;width:100%;height:100%}
+.hist{display:flex;align-items:flex-end;gap:2px;height:60px;margin-top:8px}
+.hist i{flex:1;border-radius:2px 2px 0 0;min-height:2px}
+.field{display:grid;gap:6px;margin-bottom:14px}
+.field label{font-weight:500;font-size:15px}
+.wl{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
+.wl span{display:inline-flex;align-items:center;gap:4px;padding:0 4px 0 12px;min-height:40px;border-radius:999px;background:var(--panel2);font-weight:600;font-size:14px}
+.wl button{width:36px;height:36px;border:0;background:none;cursor:pointer;color:var(--mute);font-size:18px;border-radius:50%}
+.log{max-height:320px;overflow:auto;font-size:14px}
+.log div{padding:8px 0;border-bottom:1px solid var(--line)}
+.switch{display:flex;align-items:center;gap:10px;min-height:44px;cursor:pointer}
+.switch input{width:22px;height:22px;accent-color:var(--ptr)}
+.empty{padding:28px;text-align:center;color:var(--mute)}
+.err{color:var(--sell);font-size:14px}
+details summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weight:600}
+nav.tabs{position:fixed;left:0;right:0;bottom:0;z-index:30;display:grid;grid-template-columns:repeat(4,1fr);background:var(--panel);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
+.tab{min-height:60px;border:0;background:none;cursor:pointer;display:grid;place-items:center;gap:2px;font-size:12px;color:var(--mute);padding:6px 0}
+.tab svg{width:22px;height:22px}
+.tab[aria-current=page]{color:var(--ink)}
+.tab[aria-current=page] svg{color:var(--ptr)}
+.back{display:none}
+@media(min-width:900px){
+ main{padding-bottom:40px}
+ nav.tabs{position:static;display:flex;grid-template-columns:none;background:none;border:0;padding:0;gap:4px}
+ .tab{min-height:40px;display:flex;gap:6px;padding:0 12px;font-size:14px;border-radius:10px}
+ .tab[aria-current=page]{background:var(--panel)}
+ .tab svg{width:18px;height:18px}
+ .top nav.tabs{margin-left:16px}
+ .split{display:grid;grid-template-columns:minmax(320px,400px) minmax(0,1fr);gap:16px;align-items:start}
+ .split>#vList{display:block;position:sticky;top:76px;max-height:calc(100vh - 92px);overflow:auto;padding-right:4px}
+ .split>#vDetail{display:block}
+ #vDetail .back{display:none!important}
+}
+@media(max-width:899px){.top nav.tabs{display:none}.back{display:inline-grid}}
+@media(max-width:600px){.grid2{grid-template-columns:minmax(0,1fr)}table{font-size:13px}th,td{padding:7px 4px}.hide-s{display:none}.row{padding:12px}.meter{height:130px}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<header class="top">
+  <h1><svg width="26" height="26" viewBox="0 0 32 32" aria-hidden="true"><rect x="2" y="14" width="28" height="4" rx="2" fill="currentColor" opacity=".25"/><rect x="19" y="5" width="4" height="22" rx="2" fill="#ff4f00"/></svg>Kripto Sinyal</h1>
+  <nav class="tabs" id="tabsTop" aria-label="Bölümler"></nav>
+  <div class="status"><span class="dot" id="dot"></span><span id="stTxt">Bağlanıyor…</span></div>
+  <button class="ib" id="refresh" aria-label="Yenile" title="Yenile"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M20 12a8 8 0 1 1-2.3-5.6"/><path d="M20 4v5h-5"/></svg></button>
+</header>
+<div id="banner"></div>
+<main>
+  <div class="split" id="split">
+    <section class="view" id="vList" aria-label="Sinyal listesi">
+      <div class="bar">
+        <div class="chips" id="tfChips" role="group" aria-label="Zaman dilimi"></div>
+        <span class="grow"></span>
+        <select id="sort" aria-label="Sıralama"><option value="score">En güçlü al</option><option value="-score">En güçlü sat</option><option value="chg">24s değişim</option><option value="name">İsim</option></select>
+      </div>
+      <div class="list" id="list"></div>
+      <p class="note" id="scanNote"></p>
+    </section>
+    <section class="view" id="vDetail" aria-label="Coin detayı">
+      <div id="detail"><div class="panel empty">Soldaki listeden bir coin seç.</div></div>
+    </section>
+  </div>
+  <section class="view" id="vMarket" aria-label="Piyasa"></section>
+  <section class="view" id="vSettings" aria-label="Ayarlar"></section>
+</main>
+<nav class="tabs" id="tabsBottom" aria-label="Bölümler"></nav>
+<script src="engine.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
