@@ -954,8 +954,10 @@ const hm = t => t ? new Date(t).toLocaleTimeString('tr-TR', { hour: '2-digit', m
 const sgn = x => (x > 0 ? '+' : '') + x;
 const bot = '<svg class="pbot" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="7" width="16" height="12" rx="4"/><path d="M12 7V4"/><circle cx="12" cy="3.4" r="1"/><circle cx="9.3" cy="13" r="1.3" class="eye"/><circle cx="14.7" cy="13" r="1.3" class="eye"/></svg>';
 function pDone() { return S.set.watch.map(s => ({ s, r: S.res[s] })).filter(x => x.r && x.r.A && x.r.tf === S.set.tf); }
+S.pSym = store.get('pSym', null);
 function heroPick() {
   const d = pDone(); if (!d.length) return null;
+  const picked = S.pSym && d.find(x => x.s === S.pSym); if (picked) return picked;
   const withPlan = d.filter(x => x.r.A.plan);
   const pool_ = withPlan.length ? withPlan : d;
   return pool_.slice().sort((a, b) => Math.abs(b.r.A.last.score) - Math.abs(a.r.A.last.score))[0];
@@ -1072,7 +1074,7 @@ function renderPanel() {
   const h = heroPick(), d = pDone(), nb = d.filter(x => x.r.A.label.side > 0).length, ns = d.filter(x => x.r.A.label.side < 0).length;
   const A = h?.r.A, P = A?.plan, now = h ? (S.tick[h.s]?.c ?? h.r.close) : null;
   const tpHit = P ? P.tps.map(t => P.side > 0 ? now >= t.price : now <= t.price) : [];
-  const coins = S.set.watch.map(s => { const r = S.res[s], L = r?.A?.label; return `<button class="cav ${L ? 'c-' + L.key : ''} ${h && h.s === s ? 'hot' : ''}" data-coin="${esc(s)}" title="${esc(base(s))}${L ? ' · ' + L.text + ' ' + sgn(r.A.last.score) : ''}">${esc(base(s).slice(0, 4))}</button>`; }).join('');
+  const coins = S.set.watch.map(s => { const r = S.res[s], L = r?.A?.label; return `<button class="cav ${L ? 'c-' + L.key : ''} ${h && h.s === s ? 'hot' : ''}" data-pcoin="${esc(s)}" aria-pressed="${S.pSym === s}" title="${esc(base(s))}${L ? ' · ' + L.text + ' ' + sgn(r.A.last.score) : ''}">${esc(base(s).slice(0, 4))}</button>`; }).join('');
   el.innerHTML = `
   <div class="phead">
     <span class="ptag"><i></i>${S.mode === 'live' ? 'CANLI' : S.mode === 'demo' ? 'ÖNİZLEME' : 'BAĞLANIYOR'} · ${S.set.watch.length} COIN · ${TFNAME[S.set.tf].toUpperCase()}</span>
@@ -1099,17 +1101,24 @@ function renderPanel() {
     </div>
     <div class="pcol right">
       ${pcard(6, 'PİYASA YÜZEYİ', S.glob ? `Toplam ${big(S.glob.mcap)} · <span class="${S.glob.chg >= 0 ? 'up' : 'dn'}">${pct(S.glob.chg, 1)}</span>` : 'Coinlerin son 22 mumu', pSurface())}
-      ${pcard(7, 'EN GÜÇLÜ SİNYAL', 'Puan ibresi ve etken uyumu', pRadar(h))}
+      ${pcard(7, S.pSym && h && h.s === S.pSym ? 'SEÇİLİ COIN' : 'EN GÜÇLÜ SİNYAL', 'Puan ibresi ve etken uyumu', pRadar(h))}
       ${pcard(8, 'GERİ TEST', h ? `${esc(base(h.s))} · ${A.bt.count} işlem` : 'Komisyon ve kayma dahil', pEquity(h))}
       ${pcard(9, 'HEDEFE YAKIN', 'TP1\'e en çok yaklaşan fırsat', pNearTp())}
       ${pcard(10, 'TARAMA AKIŞI', `Her ${S.set.autoMin || '–'} dakikada otomatik`, pPipe())}
     </div>
   </div>
-  <div class="pfoot pc"><div class="pk">İZLENEN<br><b class="up">${S.set.watch.length} COIN</b></div><div class="cavs">${coins}</div><div class="pk r">SON KARAR<br><b>SENDE</b></div></div>
+  <div class="pfoot pc"><div class="pk">İZLENEN<br><b class="up">${S.set.watch.length} COIN</b></div><div class="cavs">${coins}</div>${S.pSym ? '<button class="pk r pauto" data-pcoin="">OTOMATİK<br><b>EN GÜÇLÜ</b></button>' : '<div class="pk r">SON KARAR<br><b>SENDE</b></div>'}</div>
   <p class="pdisc">YALNIZCA EĞİTİM AMAÇLI · TEKNİK GÖSTERGE ÖZETİ · YATIRIM TAVSİYESİ DEĞİLDİR</p>`;
   const hc = el.querySelector('.hchart'); if (hc) roMeter.observe(hc);
   drawHero();
 }
+document.addEventListener('click', e => {
+  const c = e.target.closest('[data-pcoin]'); if (!c) return;
+  const v = c.dataset.pcoin || null;
+  S.pSym = v && v === S.pSym ? null : v; store.set('pSym', S.pSym);
+  renderPanel(); document.querySelector('#vPanel .hero')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  if (S.pSym && !S.res[S.pSym]?.A) scan();
+});
 function drawHero() {
   const s = $('#heroSvg'); if (!s) return;
   const W = s.clientWidth, H = s.clientHeight; if (!W) return;
