@@ -14,7 +14,7 @@
 <link rel="apple-touch-icon" href="icon-192.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@500&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700;800;900&family=Geist+Mono:wght@500;700&display=swap" rel="stylesheet">
 <style>
 /* VOICE  çalışma aracı: sakin, yoğun, ölçü aleti gibi kesin
    IDEA   hassas ölçü aleti: her coin −100…+100 arası bir skalada turuncu ibreyle okunur
@@ -187,7 +187,7 @@ nav.tabs{position:fixed;left:0;right:0;bottom:0;z-index:30;display:grid;grid-tem
  .side{display:block}
 }
 @media(min-width:900px){.gear{display:none}}
-@media(max-width:899px){nav#tabsBottom{grid-template-columns:repeat(5,1fr)}}
+@media(max-width:899px){nav#tabsBottom{grid-template-columns:repeat(6,1fr)}}
 .top h1{white-space:nowrap}
 #stTxt{white-space:nowrap}
 #vList{container-type:inline-size}
@@ -244,6 +244,105 @@ html.modal,html.modal body{overflow:hidden}
 .fschart canvas{position:absolute;inset:0;width:100%;height:100%}
 .fsfoot{padding-top:6px}
 @media(max-width:600px){.fsbar .ib[data-zoom]{display:none}.fst b{font-size:20px}}
+/* panel (komuta ekranı) */
+#vPanel{--cy:#2ee6ff;--pb:#05080c;--pl:#1d2a3a;--pk:#7c8798;font-family:Geist,system-ui,sans-serif}
+#vPanel.on{display:block}
+.phead{text-align:center;margin:6px 0 18px}
+.ptag{display:inline-flex;align-items:center;gap:8px;border:1.5px solid var(--cy);border-radius:999px;padding:4px 14px;font:700 11px/1.4 "Geist Mono",monospace;letter-spacing:.12em;color:var(--cy);box-shadow:0 0 14px #2ee6ff33}
+.ptag i{width:7px;height:7px;border-radius:50%;background:var(--cy);animation:pulse 1.6s infinite}
+@keyframes pulse{50%{opacity:.25}}
+.phead h2{font-size:clamp(30px,6.4vw,64px);line-height:1.02;font-weight:900;letter-spacing:-.035em;margin:12px 0 0}
+.phead mark{background:var(--cy);color:#001a20;padding:0 .14em;border-radius:4px;box-shadow:0 0 30px #2ee6ff55}
+.caret{display:inline-block;width:3px;height:.85em;background:#fff;margin-left:6px;vertical-align:-.08em;animation:blink 1s steps(1) infinite}
+@keyframes blink{50%{opacity:0}}
+.pgrid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr) minmax(0,1fr);gap:14px;position:relative}
+.pcol{display:flex;flex-direction:column;gap:12px;position:relative}
+.pcol.left:after,.pcol.right:before{content:"";position:absolute;top:24px;bottom:24px;width:1px;background:linear-gradient(var(--pl),#3a4a60,var(--pl))}
+.pcol.left:after{right:-8px}.pcol.right:before{left:-8px}
+.pc{background:linear-gradient(180deg,#0a1018,var(--pb));border:1.5px solid var(--pl);border-radius:14px;padding:12px 13px;position:relative;box-shadow:inset 0 1px 0 #ffffff08}
+.pcol .pc:not(.stackc):not(.hero){flex:1}
+.pc.hl{border-color:#8b6bff;box-shadow:0 0 0 1px #8b6bff55,0 0 22px #8b6bff40,inset 0 1px 0 #ffffff10}
+.pc header{display:flex;align-items:center;gap:8px;font-family:"Geist Mono",monospace;letter-spacing:.08em;font-size:12.5px}
+.pc header b{font-weight:700;color:#e8edf3}
+.pn{color:#ff6a3d;font-weight:700}
+.pbot{width:22px;height:22px;margin-left:auto;fill:none;stroke:#7fd6ff;stroke-width:1.4;flex:none;background:#0d1a26;border-radius:50%;padding:2px}
+.pbot .eye{fill:#7fd6ff;stroke:none}
+.pc>p{margin:3px 0 8px;font-size:13px;color:#c7cfda}
+.pk{font:700 10px/1.4 "Geist Mono",monospace;letter-spacing:.1em;color:var(--pk)}
+.pk b{color:#e8edf3}
+.pk.r{text-align:right}
+.pmute{font:500 11px "Geist Mono",monospace;color:#5a6575}
+.pbig{font-size:34px;font-weight:800;line-height:1;letter-spacing:-.02em}
+.fngrow{display:flex;align-items:baseline;gap:10px}
+.phist,.pbars{display:flex;align-items:flex-end;gap:3px;height:44px;margin-top:6px}
+.phist i,.pbars i{flex:1;border-radius:2px 2px 0 0;opacity:.85}
+.pbars{height:52px}
+.pbars i{box-shadow:0 0 8px #2e8bff55}
+.steps{display:flex;justify-content:space-between;position:relative;margin:10px 4px 2px}
+.steps:before{content:"";position:absolute;left:6px;right:6px;top:5px;height:2px;background:#2f2a55}
+.steps span{position:relative;display:flex;flex-direction:column;align-items:center;gap:4px}
+.steps i{width:12px;height:12px;border-radius:50%;background:#3a3466;border:2px solid #0a0d14}
+.steps .past i{background:#8b6bff}
+.steps .on i{width:16px;height:16px;margin-top:-2px;background:#2ee68a;box-shadow:0 0 12px #2ee68a}
+.steps em{font:700 9.5px "Geist Mono",monospace;font-style:normal;color:#8b8fb0}
+.steps .on em{color:#2ee68a}
+.heat{display:grid;gap:2px}
+.heat i{aspect-ratio:1;border-radius:2px}
+.term{font:500 11.5px/1.65 "Geist Mono",monospace;color:#ff6a3d}
+.term.sm{font-size:10.5px;color:#9fb0c3}
+.term.r{text-align:right}
+.term .up{color:var(--buy)}.term .dn{color:var(--sell)}
+.cur{display:inline-block;width:7px;height:12px;background:var(--cy);vertical-align:-2px;margin-left:3px;animation:blink 1s steps(1) infinite}
+.term.box{border:1.5px solid var(--pl);border-radius:10px;padding:8px 12px;color:#fff;margin-top:6px}
+.chk{display:flex;align-items:center;gap:8px}
+.chk i{width:11px;height:11px;border:1.5px solid #3d4a5c;border-radius:2px;flex:none}
+.chk.on i{border-color:#2ee68a;background:linear-gradient(135deg,transparent 40%,#2ee68a 40% 60%,transparent 60%)}
+.chk.on{color:#dfe7ef}
+.surf{width:100%;height:auto;display:block}
+.radar{display:flex;align-items:center;gap:14px}
+.radar svg{width:66px;height:66px;flex:none;filter:drop-shadow(0 0 6px #2ee68a44)}
+.eqrow{display:flex;gap:10px;align-items:center}
+.eqrow svg{flex:1;height:54px;min-width:0}
+.tprow svg{width:100%;height:64px;display:block;overflow:visible}
+.ping{animation:ping 1.8s ease-out infinite;transform-box:fill-box;transform-origin:center}
+@keyframes ping{0%{transform:scale(.6);opacity:1}100%{transform:scale(1.6);opacity:0}}
+.stackc{border-color:#1f6f80;box-shadow:0 0 0 1px #2ee6ff22,0 0 26px #2ee6ff1a}
+.pc header .big{font:800 15px Geist,sans-serif;letter-spacing:0}
+.stackc header .pk{margin-left:4px}
+.stack{width:100%;height:auto;display:block;font-family:"Geist Mono",monospace}
+.lay{animation:float 4s ease-in-out infinite}
+@keyframes float{50%{transform:translateY(-3px)}}
+.hero{border-color:#1f8a52;box-shadow:0 0 0 1px #2ee68a33,0 0 26px #2ee68a22;flex:1;display:flex;flex-direction:column;min-height:330px}
+.hero header{justify-content:space-between;flex-wrap:wrap}
+.hsym{color:#2ee68a;font-weight:700;font-size:11.5px}
+.hbadge{border:1.5px solid #8a8f99;color:#d6dbe2;border-radius:999px;padding:3px 10px;font-size:10.5px;font-weight:700}
+.hbadge.b{border-color:#2ee68a;color:#2ee68a;box-shadow:0 0 12px #2ee68a44}
+.hbadge.s{border-color:#ff4d5e;color:#ff4d5e;box-shadow:0 0 12px #ff4d5e44}
+.hchart{position:relative;flex:1;min-height:220px;margin-top:8px;cursor:zoom-in}
+.hchart svg{position:absolute;inset:0;width:100%;height:100%}
+.hero footer{display:flex;gap:8px;align-items:center;margin-top:6px}
+.hero footer .grow{flex:1}
+.hchip{border:1.5px solid #3a4a44;border-radius:999px;padding:2px 12px;font:700 10px "Geist Mono",monospace;color:#7c8798}
+.hchip.on{border-color:#2ee68a;color:#2ee68a;background:#0b2a1b}
+.eqt{font:700 10.5px "Geist Mono",monospace;color:#ffd23f}
+.pfoot{display:flex;align-items:center;gap:14px;margin-top:14px}
+.cavs{flex:1;display:flex;gap:8px;overflow-x:auto;padding:4px;scrollbar-width:none;justify-content:space-between}
+.cavs::-webkit-scrollbar{display:none}
+.cav{width:42px;height:42px;flex:none;border-radius:50%;border:1.5px solid #3a4a60;background:#0b1520;font:700 9.5px "Geist Mono",monospace;color:#9fb0c3;cursor:pointer;display:grid;place-items:center}
+.cav.c-buy,.cav.c-sbuy{border-color:#2ee68a;color:#2ee68a}
+.cav.c-sell,.cav.c-ssell{border-color:#ff4d5e;color:#ff4d5e}
+.cav.c-sbuy,.cav.c-ssell{box-shadow:0 0 10px currentColor}
+.cav.hot{border-color:#8b6bff;color:#c9b8ff;box-shadow:0 0 0 2px #8b6bff66,0 0 16px #8b6bff}
+.cav:focus-visible{outline:2px solid var(--cy);outline-offset:2px}
+.pdisc{text-align:center;font:500 9.5px "Geist Mono",monospace;letter-spacing:.14em;color:#4d5767;margin:14px 0 0}
+@media(max-width:899px){
+ .pgrid{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+ .pcol.mid{grid-column:1/-1;order:-1}
+ .pcol.left:after,.pcol.right:before{display:none}
+ .hero{min-height:300px}
+}
+@media(max-width:600px){.steps em.lo{margin-top:12px}}
+@media(max-width:420px){.pgrid{gap:10px}.pcol{gap:10px}.pc{padding:10px}.pc header{font-size:11px;gap:6px}.pc>p{font-size:12px}.pbot{width:18px;height:18px}.pfoot{gap:8px}.cav{width:36px;height:36px;font-size:8.5px}.pfoot .pk{font-size:8.5px}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style>
 </head>
@@ -274,6 +373,7 @@ html.modal,html.modal body{overflow:hidden}
     <aside class="side" id="newsSide" aria-label="Son haberler"></aside>
   </div>
   <section class="view" id="vOpp" aria-label="Fırsatlar"></section>
+  <section class="view" id="vPanel" aria-label="Panel"></section>
   <section class="view" id="vNews" aria-label="Haberler"></section>
   <section class="view" id="vMarket" aria-label="Piyasa"></section>
   <section class="view" id="vSettings" aria-label="Ayarlar"></section>

@@ -152,12 +152,13 @@ async function scan(force) {
       S.res[sym] = { A, tf, at: Date.now(), close: last, chg: S.tick[sym]?.chg ?? (last / A.k.c[Math.max(0, A.k.c.length - 1 - Math.round(864e5 / TFMS[tf]))] - 1) * 100 };
       checkAlert(sym, A);
     } catch (e) { errs.push(base(sym)); S.res[sym] = { err: e.message, tf }; }
-    renderList();
+    renderList(); if (S.view === 'panel') renderPanel();
   });
   S.lastScan = Date.now(); S.scanning = false; $('#refresh').classList.remove('spin');
   $('#scanNote').textContent = (errs.length ? `Alınamayan: ${errs.join(', ')}. ` : '') + `Sinyaller ${TFNAME[tf]} grafikte kapanmış mumlara göre hesaplanır; açık mum sinyali değiştirmez.`;
   status(); renderList();
   if (S.view === 'market') renderMarket();
+  if (S.view === 'panel') renderPanel();
   oppScan();
   if (S.sel && (S.view === 'coin' || wide())) loadDetail(S.sel, true);
 }
@@ -212,9 +213,10 @@ const ICONS = {
   opp: '<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="4"/><circle cx="12" cy="12" r=".8" fill="currentColor"/>',
   news: '<rect x="4" y="5" width="16" height="14" rx="2"/><path d="M8 9h8M8 12h8M8 15h5"/>',
   market: '<circle cx="12" cy="13" r="8"/><path d="M12 13l4-4"/><path d="M12 3v2"/>',
+  panel: '<rect x="3" y="4" width="7" height="7" rx="1.5"/><rect x="14" y="4" width="7" height="5" rx="1.5"/><rect x="14" y="13" width="7" height="7" rx="1.5"/><rect x="3" y="15" width="7" height="5" rx="1.5"/>',
   settings: '<circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 0 0-.1-1.2l2-1.6-2-3.4-2.4 1a7 7 0 0 0-2-1.2L14 3h-4l-.5 2.6a7 7 0 0 0-2 1.2l-2.4-1-2 3.4 2 1.6a7 7 0 0 0 0 2.4l-2 1.6 2 3.4 2.4-1a7 7 0 0 0 2 1.2L10 21h4l.5-2.6a7 7 0 0 0 2-1.2l2.4 1 2-3.4-2-1.6c.1-.4.1-.8.1-1.2z"/>'
 };
-const TABS = [['sinyaller', 'list', 'Sinyaller'], ['firsatlar', 'opp', 'Fırsatlar'], ['coin', 'coin', 'Grafik'], ['haberler', 'news', 'Haberler'], ['piyasa', 'market', 'Piyasa'], ['ayarlar', 'settings', 'Ayarlar']];
+const TABS = [['sinyaller', 'list', 'Sinyaller'], ['panel', 'panel', 'Panel'], ['firsatlar', 'opp', 'Fırsatlar'], ['coin', 'coin', 'Grafik'], ['haberler', 'news', 'Haberler'], ['piyasa', 'market', 'Piyasa'], ['ayarlar', 'settings', 'Ayarlar']];
 function tabsHtml(bottom) {
   return TABS.filter(t => !(bottom && t[0] === 'ayarlar')).map(([h, ic, t]) => `<button class="tab" data-go="${h}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[ic]}</svg>${t}</button>`).join('');
 }
@@ -227,6 +229,7 @@ function route() {
   if (h.startsWith('coin-')) { view = 'coin'; const s = h.slice(5).toUpperCase(); if (s !== S.sel) { S.sel = s; loadDetail(s); } }
   else if (h === 'coin') { view = 'coin'; if (!S.sel) S.sel = S.set.watch[0]; loadDetail(S.sel); }
   else if (h === 'piyasa') view = 'market';
+  else if (h === 'panel') view = 'panel';
   else if (h === 'firsatlar') view = 'opp';
   else if (h === 'haberler') view = 'news';
   else if (h === 'ayarlar') view = 'settings';
@@ -238,9 +241,11 @@ function route() {
   $('#vSettings').classList.toggle('on', view === 'settings');
   $('#vOpp').classList.toggle('on', view === 'opp');
   $('#vNews').classList.toggle('on', view === 'news');
-  const cur = { list: 'sinyaller', coin: wide() ? 'sinyaller' : 'coin', market: 'piyasa', settings: 'ayarlar', opp: 'firsatlar', news: 'haberler' }[view];
+  $('#vPanel').classList.toggle('on', view === 'panel');
+  const cur = { list: 'sinyaller', coin: wide() ? 'sinyaller' : 'coin', market: 'piyasa', settings: 'ayarlar', opp: 'firsatlar', news: 'haberler', panel: 'panel' }[view];
   for (const b of document.querySelectorAll('.tab')) b.toggleAttribute('aria-current', b.dataset.go === cur), b.dataset.go === cur && b.setAttribute('aria-current', 'page');
   if (view === 'market') renderMarket();
+  if (view === 'panel') renderPanel();
   if (view === 'settings') renderSettings();
   if (view === 'opp') { renderOpp(); oppScan(); }
   if (view === 'news') { renderNews(); loadNews(); }
@@ -438,7 +443,7 @@ function btHtml(b, A) {
 }
 
 /* ---------- çizimler ---------- */
-function drawAll() { drawMeter(); drawChart(); drawFs(); drawEq(); drawFng(); for (const s of document.querySelectorAll('svg[data-ladder]')) drawLadder(s); }
+function drawAll() { drawMeter(); drawChart(); drawFs(); drawEq(); drawFng(); drawHero(); for (const s of document.querySelectorAll('svg[data-ladder]')) drawLadder(s); }
 const roMeter = new ResizeObserver(() => drawAll());
 function drawMeter() {
   const s = $('#meterSvg'); if (!s || !S.detail) return;
@@ -741,6 +746,7 @@ async function oppScan() {
   });
   S.oppBusy = false; S.oppAt = Date.now();
   if (S.view === 'opp') renderOpp();
+  if (S.view === 'panel') renderPanel();
 }
 // sinyal kaç mumdur aynı yönde (eşiği ilk geçtiği mum)
 function signalAge(A) {
@@ -942,6 +948,190 @@ document.addEventListener('change', async e => {
     save(); renderSettings();
   }
 });
+
+/* ---------- panel (komuta ekranı) ---------- */
+const hm = t => t ? new Date(t).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' }) : '--:--';
+const sgn = x => (x > 0 ? '+' : '') + x;
+const bot = '<svg class="pbot" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="7" width="16" height="12" rx="4"/><path d="M12 7V4"/><circle cx="12" cy="3.4" r="1"/><circle cx="9.3" cy="13" r="1.3" class="eye"/><circle cx="14.7" cy="13" r="1.3" class="eye"/></svg>';
+function pDone() { return S.set.watch.map(s => ({ s, r: S.res[s] })).filter(x => x.r && x.r.A && x.r.tf === S.set.tf); }
+function heroPick() {
+  const d = pDone(); if (!d.length) return null;
+  const withPlan = d.filter(x => x.r.A.plan);
+  const pool_ = withPlan.length ? withPlan : d;
+  return pool_.slice().sort((a, b) => Math.abs(b.r.A.last.score) - Math.abs(a.r.A.last.score))[0];
+}
+function pcard(n, title, sub, body, cls = '') {
+  return `<article class="pc ${cls}"><header><span class="pn">${String(n).padStart(2, '0')}</span><b>${title}</b>${bot}</header><p>${sub}</p><div class="pbody">${body}</div></article>`;
+}
+function pStack() {
+  const cx = 180, hw = 138, hh = 30;
+  const L = [['SİNYAL', 'Al · Sat · Giriş / SL / TP', '#ff7a3d'], ['PUAN', '10 etken · −100…+100', '#2ee68a'], ['GÖSTERGE', 'EMA · RSI · MACD · ADX · OBV', '#2ee6ff'], ['VERİ', 'Binance · CoinGecko · Gate · F&G', '#9b7bff']];
+  const lerp = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+  let g = '';
+  L.forEach(([name, sub, c], i) => {
+    const y = 52 + i * 50, P = [[cx - hw, y], [cx, y - hh], [cx + hw, y], [cx, y + hh]];
+    let grid = '';
+    for (let k = 1; k < 6; k++) {
+      const t = k / 6, a = lerp(P[0], P[1], t), b = lerp(P[3], P[2], t), c1 = lerp(P[1], P[2], t), d = lerp(P[0], P[3], t);
+      grid += `<line x1="${a[0]}" y1="${a[1]}" x2="${b[0]}" y2="${b[1]}"/><line x1="${d[0]}" y1="${d[1]}" x2="${c1[0]}" y2="${c1[1]}"/>`;
+    }
+    g = `<g class="lay" style="--c:${c};animation-delay:${i * .15}s"><polygon points="${P.map(p => p.join(',')).join(' ')}" fill="${c}" fill-opacity=".13" stroke="${c}" stroke-width="1.4"/>
+      <g stroke="${c}" stroke-opacity=".28" stroke-width=".7">${grid}</g>
+      <text x="${cx}" y="${y - 2}" text-anchor="middle" fill="${c}" font-size="12.5" font-weight="700" letter-spacing="1.5">${name}</text>
+      <text x="${cx}" y="${y + 12}" text-anchor="middle" fill="#b9c2cf" font-size="8.5">${sub}</text></g>` + g;
+  });
+  const rail = (x, c, up) => `<line x1="${x}" y1="22" x2="${x}" y2="232" stroke="${c}" stroke-width="1" stroke-dasharray="2 4" opacity=".8"/>
+    <circle r="2.6" fill="${c}" cx="${x}"><animate attributeName="cy" values="${up ? '232;22' : '22;232'}" dur="3.2s" repeatCount="indefinite"/></circle>`;
+  return `<svg viewBox="0 0 360 250" class="stack" role="img" aria-label="Sinyal motoru katmanları: veri, gösterge, puan, sinyal">
+    <text x="22" y="14" fill="#2ee6ff" font-size="8" letter-spacing="1">FİYAT ↑</text><text x="338" y="14" text-anchor="end" fill="#ff7a3d" font-size="8" letter-spacing="1">SİNYAL ↑</text>
+    ${rail(34, '#2ee6ff', true)}${rail(326, '#ff7a3d', true)}${g}</svg>`;
+}
+function pFng() {
+  const f = S.fng; if (!f) return '<div class="pmute">veri bekleniyor…</div>';
+  const c = f.value <= 44 ? 'var(--sell)' : f.value <= 55 ? 'var(--warn)' : 'var(--buy)';
+  return `<div class="fngrow"><b class="pbig num" style="color:${c}">${f.value}</b><span class="pk">${esc(f.cls)}</span></div>
+    <div class="phist">${f.hist.slice(-24).map(v => `<i style="height:${Math.max(6, v)}%;background:${v <= 44 ? 'var(--sell)' : v <= 55 ? 'var(--warn)' : 'var(--buy)'}"></i>`).join('')}</div>`;
+}
+function pBars() {
+  const d = pDone(); if (!d.length) return '<div class="pmute">taranıyor…</div>';
+  return `<div class="pk">PUAN / COIN</div><div class="pbars">${d.map(({ s, r }) => { const v = r.A.last.score; return `<i title="${esc(base(s))} ${sgn(v)}" style="height:${Math.max(6, Math.abs(v))}%;background:${v >= 0 ? '#2e8bff' : 'var(--sell)'}"></i>`; }).join('')}</div>`;
+}
+function pRegime() {
+  const d = pDone(); if (!d.length) return '<div class="pmute">taranıyor…</div>';
+  const adx = d.reduce((s, x) => s + (x.r.A.last.adx || 0), 0) / d.length;
+  const steps = [['yatay', 0], ['zayıf', 15], ['geçiş', 20], ['trend', 25], ['güçlü', 35]];
+  let at = 0; steps.forEach(([, v], i) => { if (adx >= v) at = i; });
+  return `<div class="steps">${steps.map(([n], i) => `<span class="${i === at ? 'on' : i < at ? 'past' : ''}"><i></i><em class="${i % 2 ? 'lo' : ''}">${n}</em></span>`).join('')}</div>
+    <div class="pk" style="margin-top:4px">ORT. ADX <b class="num">${nf(adx, 1)}</b></div>`;
+}
+function pHeat() {
+  const d = pDone(); if (!d.length) return '<div class="pmute">taranıyor…</div>';
+  const N = 14;
+  return `<div class="heat" style="grid-template-columns:repeat(${N},1fr)">${d.slice(0, 7).map(({ r }) => {
+    const c = r.A.k.c.slice(-(N + 1));
+    return c.slice(1).map((v, i) => { const ch = (v / c[i] - 1) * 100, a = Math.min(1, Math.abs(ch) / 1.2); return `<i title="${pct(ch)}" style="background:${ch >= 0 ? `rgba(46,230,138,${.15 + .85 * a})` : `rgba(255,77,94,${.15 + .85 * a})`}"></i>`; }).join('');
+  }).join('')}</div>`;
+}
+function pFunding() {
+  const fr = S.set.watch.map(s => ({ s, f: S.fund[s] })).filter(x => x.f).sort((a, b) => Math.abs(b.f.rate) - Math.abs(a.f.rate)).slice(0, 3);
+  if (!fr.length) return `<div class="term">&gt; fonlama verisi yok<span class="cur"></span></div>`;
+  return `<div class="term">${fr.map(({ s, f }) => `<div>&gt; ${esc(base(s))} <span class="${f.rate > 0.0005 ? 'dn' : f.rate < -0.0003 ? 'up' : ''}">${f.rate >= 0 ? '+' : ''}${nf(f.rate * 100, 4)}%</span></div>`).join('')}<span class="cur"></span></div>`;
+}
+function pSurface() {
+  const d = pDone().slice(0, 9); if (!d.length) return '';
+  const cols = 22, W = 220, H = 70;
+  const rows = d.map(({ r }) => { const c = r.A.k.c.slice(-cols), mn = Math.min(...c), mx = Math.max(...c); return c.map(v => (v - mn) / (mx - mn || 1) - .5); });
+  const P = (ri, ci) => [10 + ci * (150 / (cols - 1)) + ri * 6.5, 22 + ri * 5.2 - rows[ri][ci] * 22];
+  let p = '';
+  rows.forEach((row, ri) => { p += `<polyline points="${row.map((_, ci) => P(ri, ci).map(v => v.toFixed(1)).join(',')).join(' ')}"/>`; });
+  for (let ci = 0; ci < cols; ci++) p += `<polyline points="${rows.map((_, ri) => P(ri, ci).map(v => v.toFixed(1)).join(',')).join(' ')}"/>`;
+  return `<svg viewBox="0 0 ${W} ${H}" class="surf" aria-hidden="true"><g fill="none" stroke="#ff6a3d" stroke-width=".7" stroke-opacity=".85">${p}</g></svg>`;
+}
+function pRadar(h) {
+  if (!h) return '<div class="pmute">taranıyor…</div>';
+  const A = h.r.A, sc = A.last.score, ang = -90 + sc * 1.8, c = sc >= 0 ? '#2ee68a' : '#ff4d5e';
+  return `<div class="radar"><svg viewBox="0 0 60 60" aria-hidden="true"><circle cx="30" cy="30" r="26" fill="none" stroke="#1f3a2c"/><circle cx="30" cy="30" r="15" fill="none" stroke="#1f3a2c"/>
+    <g style="transform-origin:30px 30px;transform:rotate(${ang}deg)"><path d="M30 30 L56 30 A26 26 0 0 0 52.5 17 Z" fill="${c}" opacity=".25"/><line x1="30" y1="30" x2="56" y2="30" stroke="${c}" stroke-width="1.5"/></g>
+    <circle cx="30" cy="30" r="2" fill="${c}"/></svg>
+    <div class="term sm"><div>${esc(base(h.s))} <span style="color:${c}">${sgn(sc)}</span></div><div>uyum %${A.last.agreement}</div><div style="color:${c}">${esc(A.label.text.toLowerCase())}</div></div></div>`;
+}
+function pEquity(h) {
+  if (!h) return '<div class="pmute">taranıyor…</div>';
+  const b = h.r.A.bt, cu = b.curve; if (cu.length < 2) return '<div class="pmute">yeterli işlem yok</div>';
+  const step = Math.max(1, Math.floor(cu.length / 80)), pts = cu.filter((_, i) => i % step === 0).map(x => x.e);
+  const mn = Math.min(...pts), mx = Math.max(...pts), W = 150, H = 54;
+  const xy = pts.map((v, i) => `${(i / (pts.length - 1) * W).toFixed(1)},${(4 + (mx - v) / (mx - mn || 1) * (H - 8)).toFixed(1)}`).join(' ');
+  const c = b.totalRet >= 0 ? '#2ee68a' : '#ff4d5e';
+  return `<div class="eqrow"><svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true"><polygon points="0,${H} ${xy} ${W},${H}" fill="${c}" opacity=".12"/><polyline points="${xy}" fill="none" stroke="${c}" stroke-width="1.6" vector-effect="non-scaling-stroke"/></svg>
+    <div class="term sm r"><div>KAZANÇ %${nf(b.winRate, 0)}</div><div style="color:${c}">GETİRİ ${pct(b.totalRet, 0)}</div><div>DD %${nf(b.maxDD, 0)}</div></div></div>`;
+}
+function pNearTp() {
+  let best = null;
+  for (const o of Object.values(S.opp)) {
+    const P = o.A.plan; if (!P || !S.set.watch.includes(o.sym) || !o.A.label || !o.A.label.side) continue;
+    const now = S.tick[o.sym]?.c ?? P.entry, pr = (now - P.entry) / (P.tps[0].price - P.entry);
+    if (pr < 1 && (!best || pr > best.pr)) best = { o, pr, now };
+  }
+  if (!best) return '<div class="pmute">aktif fırsat yok</div>';
+  const { o, pr } = best, c = o.A.k, n = c.c.length, k0 = n - 7;
+  const vals = []; for (let i = k0; i < n; i++) vals.push(c.h[i], c.l[i]); vals.push(o.A.plan.tps[0].price, o.A.plan.stop);
+  const mn = Math.min(...vals), mx = Math.max(...vals), y = v => 6 + (mx - v) / (mx - mn || 1) * 40;
+  let cs = ''; for (let i = k0; i < n; i++) { const x = 6 + (i - k0) * 15, up = c.c[i] >= c.o[i], col = up ? '#2ee68a' : '#ff4d5e'; cs += `<line x1="${x + 4}" x2="${x + 4}" y1="${y(c.h[i])}" y2="${y(c.l[i])}" stroke="${col}"/><rect x="${x}" y="${Math.min(y(c.o[i]), y(c.c[i]))}" width="8" height="${Math.max(1.5, Math.abs(y(c.o[i]) - y(c.c[i])))}" fill="${col}" rx="1"/>`; }
+  const tp = y(o.A.plan.tps[0].price);
+  return `<div class="tprow"><svg viewBox="0 0 150 52" preserveAspectRatio="xMinYMid meet" aria-hidden="true"><line x1="0" x2="150" y1="${tp}" y2="${tp}" stroke="#2ee68a" stroke-dasharray="3 3" opacity=".7"/>${cs}
+    <circle cx="128" cy="${tp}" r="9" fill="none" stroke="#2ee68a" stroke-width="1.5" class="ping"/><circle cx="128" cy="${tp}" r="3" fill="#2ee68a"/><text x="113" y="${tp - 6}" text-anchor="end" fill="#2ee68a" font-size="7">TP1</text></svg>
+    <div class="pk">${esc(base(o.sym))} · ${TFNAME[o.tf]} · %${nf(Math.max(0, pr) * 100, 0)}</div></div>`;
+}
+function pPipe() {
+  const it = [[S.sentAt, 'duyarlılık'], [S.lastScan, 'sinyal taraması'], [S.oppAt, 'fırsat taraması'], [S.newsAt, 'haber akışı']];
+  const nx = S.lastScan && S.set.autoMin > 0 ? S.lastScan + S.set.autoMin * 60e3 : 0;
+  return `<div class="term sm">${it.map(([t, n]) => `<div class="chk ${t ? 'on' : ''}"><i></i>${hm(t)} ${n}</div>`).join('')}${nx ? `<div class="pmute">sonraki: ${hm(nx)}</div>` : ''}</div>`;
+}
+function renderPanel() {
+  const el = $('#vPanel'); if (!el) return;
+  const h = heroPick(), d = pDone(), nb = d.filter(x => x.r.A.label.side > 0).length, ns = d.filter(x => x.r.A.label.side < 0).length;
+  const A = h?.r.A, P = A?.plan, now = h ? (S.tick[h.s]?.c ?? h.r.close) : null;
+  const tpHit = P ? P.tps.map(t => P.side > 0 ? now >= t.price : now <= t.price) : [];
+  const coins = S.set.watch.map(s => { const r = S.res[s], L = r?.A?.label; return `<button class="cav ${L ? 'c-' + L.key : ''} ${h && h.s === s ? 'hot' : ''}" data-coin="${esc(s)}" title="${esc(base(s))}${L ? ' · ' + L.text + ' ' + sgn(r.A.last.score) : ''}">${esc(base(s).slice(0, 4))}</button>`; }).join('');
+  el.innerHTML = `
+  <div class="phead">
+    <span class="ptag"><i></i>${S.mode === 'live' ? 'CANLI' : S.mode === 'demo' ? 'ÖNİZLEME' : 'BAĞLANIYOR'} · ${S.set.watch.length} COIN · ${TFNAME[S.set.tf].toUpperCase()}</span>
+    <h2>SİNYAL MOTORUNUN<br><mark>KOMUTA PANELİ</mark><span class="caret"></span></h2>
+  </div>
+  <div class="pgrid">
+    <div class="pcol left">
+      ${pcard(1, 'KORKU & AÇGÖZLÜLÜK', 'Piyasa duygusu, son 24 gün', pFng())}
+      ${pcard(2, 'AL / SAT DAĞILIMI', `<span class="up">${nb} al</span> · <span class="dn">${ns} sat</span> · ${d.length - nb - ns} bekle`, pBars())}
+      ${pcard(3, 'PİYASA REJİMİ', 'Trend gücü (ADX ortalaması)', pRegime(), 'hl')}
+      ${pcard(4, 'ISI HARİTASI', 'Son 14 mum, coin başına', pHeat())}
+      ${pcard(5, 'FONLAMA', 'Vadeli, 8 saatlik oran', pFunding())}
+    </div>
+    <div class="pcol mid">
+      <article class="pc stackc"><header><b class="big">SİNYAL KATMANLARI</b><span class="pk">4 katman · hepsi canlı</span></header>${pStack()}
+        <div class="term box">$ <span class="cur"></span><div class="pmute">_ son tarama: ${S.lastScan ? ago(S.lastScan) : 'bekleniyor'} · ${d.length}/${S.set.watch.length} coin</div></div></article>
+      <article class="pc hero">
+        <header><span class="hsym">● ${h ? esc(base(h.s)) : '—'} · ${TFNAME[S.set.tf].toUpperCase()} · ${P ? 'HEDEFLER' : 'İZLEME'}</span>
+          ${A ? `<span class="hbadge ${A.label.side > 0 ? 'b' : A.label.side < 0 ? 's' : ''}">${esc(A.label.text.toUpperCase())} ${sgn(A.last.score)}</span>` : ''}</header>
+        <div class="hchart" ${h ? `data-fsopen="${esc(h.s)}|${S.set.tf}" title="Grafiği tam ekran aç"` : ''}><svg id="heroSvg" role="img" aria-label="${h ? esc(base(h.s)) + ' mum grafiği ve hedefler' : 'grafik'}"></svg></div>
+        <footer>${P ? tpHit.map((x, i) => `<span class="hchip ${x ? 'on' : ''}">${x ? '✓ ' : ''}TP${i + 1}</span>`).join('') : `<span class="hchip">rejim: ${A ? esc(A.last.regime) : '–'}</span>`}
+          <span class="grow"></span>${A ? `<span class="eqt">test ${pct(A.bt.totalRet, 0)} ↗</span>` : ''}</footer>
+      </article>
+    </div>
+    <div class="pcol right">
+      ${pcard(6, 'PİYASA YÜZEYİ', S.glob ? `Toplam ${big(S.glob.mcap)} · <span class="${S.glob.chg >= 0 ? 'up' : 'dn'}">${pct(S.glob.chg, 1)}</span>` : 'Coinlerin son 22 mumu', pSurface())}
+      ${pcard(7, 'EN GÜÇLÜ SİNYAL', 'Puan ibresi ve etken uyumu', pRadar(h))}
+      ${pcard(8, 'GERİ TEST', h ? `${esc(base(h.s))} · ${A.bt.count} işlem` : 'Komisyon ve kayma dahil', pEquity(h))}
+      ${pcard(9, 'HEDEFE YAKIN', 'TP1\'e en çok yaklaşan fırsat', pNearTp())}
+      ${pcard(10, 'TARAMA AKIŞI', `Her ${S.set.autoMin || '–'} dakikada otomatik`, pPipe())}
+    </div>
+  </div>
+  <div class="pfoot pc"><div class="pk">İZLENEN<br><b class="up">${S.set.watch.length} COIN</b></div><div class="cavs">${coins}</div><div class="pk r">SON KARAR<br><b>SENDE</b></div></div>
+  <p class="pdisc">YALNIZCA EĞİTİM AMAÇLI · TEKNİK GÖSTERGE ÖZETİ · YATIRIM TAVSİYESİ DEĞİLDİR</p>`;
+  const hc = el.querySelector('.hchart'); if (hc) roMeter.observe(hc);
+  drawHero();
+}
+function drawHero() {
+  const s = $('#heroSvg'); if (!s) return;
+  const W = s.clientWidth, H = s.clientHeight; if (!W) return;
+  const h = heroPick(); if (!h) { s.innerHTML = `<text x="${W / 2}" y="${H / 2}" text-anchor="middle" fill="#6b7686" font-size="13">taranıyor…</text>`; return; }
+  const A = h.r.A, k = A.k, n = k.c.length, N = Math.max(20, Math.min(56, Math.floor((W - 70) / 9))), k0 = n - N, P = A.plan;
+  const vals = []; for (let i = k0; i < n; i++) vals.push(k.h[i], k.l[i]);
+  if (P) vals.push(P.stop, P.tps[1].price);
+  const mn = Math.min(...vals), mx = Math.max(...vals), pr = W - 64, y = v => 14 + (mx - v) / (mx - mn || 1) * (H - 28), cw = pr / N;
+  let g = '';
+  for (let i = 0; i < 5; i++) g += `<line x1="0" x2="${pr}" y1="${14 + i * (H - 28) / 4}" y2="${14 + i * (H - 28) / 4}" stroke="#1a2a22" stroke-dasharray="2 4"/>`;
+  for (let i = k0; i < n; i++) {
+    const x = (i - k0) * cw, up = k.c[i] >= k.o[i], c = up ? '#2ee68a' : '#ff4d5e', bw = Math.max(2, cw * .62);
+    g += `<line x1="${x + cw / 2}" x2="${x + cw / 2}" y1="${y(k.h[i])}" y2="${y(k.l[i])}" stroke="${c}" stroke-width="1"/><rect x="${x + (cw - bw) / 2}" y="${Math.min(y(k.o[i]), y(k.c[i]))}" width="${bw}" height="${Math.max(1.5, Math.abs(y(k.o[i]) - y(k.c[i])))}" rx="1.2" fill="${c}" style="filter:drop-shadow(0 0 3px ${c}88)"/>`;
+  }
+  const tag = (v, t, c, dash) => `<line x1="0" x2="${pr}" y1="${y(v)}" y2="${y(v)}" stroke="${c}" stroke-width="1.2" ${dash ? 'stroke-dasharray="7 5"' : ''}/>
+    <rect x="${pr + 4}" y="${y(v) - 9}" width="58" height="18" rx="9" fill="#05080a" stroke="${c}"/><text x="${pr + 33}" y="${y(v) + 3.5}" text-anchor="middle" font-size="9.5" fill="${c}" font-family="Geist Mono,monospace">${t}</text>`;
+  if (P) { g += tag(P.stop, 'SL', '#ff4d5e', 1) + tag(P.tps[0].price, 'TP1', '#ffd23f', 1) + tag(P.tps[1].price, 'TP2', '#ffd23f', 1) + tag(P.entry, 'GİRİŞ', '#2ee6ff', 0); }
+  const last = S.tick[h.s]?.c ?? k.c[n - 1];
+  if (last >= mn && last <= mx) g += `<line x1="0" x2="${pr}" y1="${y(last)}" y2="${y(last)}" stroke="#ffffff" stroke-opacity=".25"/><circle cx="${pr - cw / 2}" cy="${y(last)}" r="3" fill="#fff"/>`;
+  g += `<text x="${pr}" y="${H - 2}" text-anchor="end" font-size="9" fill="#2ee68a" font-family="Geist Mono,monospace">${px(last)}</text>`;
+  s.innerHTML = g;
+}
 
 /* ---------- zamanlayıcı, PWA ve başlangıç ---------- */
 let timer;

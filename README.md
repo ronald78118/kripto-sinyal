@@ -6,6 +6,7 @@ Kripto paralar için teknik analiz tabanlı al/sat sinyalleri üreten, telefonda
 - 10 teknik etken + piyasa duyarlılığı → −100…+100 puan; yalnız kapanmış mumlar kullanılır.
 - ATR tabanlı stop, 3 hedef, risk yüzdesine göre pozisyon büyüklüğü.
 - Her coin ve periyot için komisyon ve kayma dahil geriye dönük test.
+- Panel sekmesi: tüm verileri tek ekranda toplayan neon komuta paneli (katmanlar, hedefli mum grafiği, ısı haritası, geri test, tarama akışı).
 
 Kurulum gerekmez: dosyalar herhangi bir statik sunucudan (ör. GitHub Pages) yayınlanır. Telefonda adresi açıp "Ana ekrana ekle" ile uygulama olarak kullanılır.
 
