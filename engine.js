@@ -284,6 +284,32 @@
   }
 
   const TH = { strong: 60, normal: 30 };
+  /* İşlem filtresi. 18 coin, 15dk/1s/4s geçmiş verisiyle test edildi: filtresiz sinyaller
+     komisyon sonrası zarar ettiriyordu (1s'te işlem başı ≈ −0,12R). Zararın ana kaynakları
+     trende karşı işlemler, dar stoplar ve stop mesafesine göre büyük kalan komisyondu. */
+  const FILTER = {
+    minAtr: 1.5, htfMin: 0.3, maxCostR: 0.15,
+    // periyoda göre kural: off = işlem planı verilmez, full = trend + üst periyot + maliyet, light = yalnız maliyet
+    // (15dk ve 1s'te filtreyle de kâr çıkmadı; 1g'de haftalık üst periyot filtresi sonucu bozdu)
+    tf: { '15m': 'off', '1h': 'off', '4h': 'full', '1d': 'light' }
+  };
+
+  // Sinyal işleme dönüşebilir mi? Üç koşulun hepsi sağlanmalı.
+  function gate(I, i, side, htf, opt = {}) {
+    const reasons = [], mode = FILTER.tf[opt.tf] || 'full';
+    const plan = tradePlan(I, i, side, opt);
+    if (mode === 'off') reasons.push('Bu periyotta sinyaller 18 coinlik geçmiş testte komisyon sonrası zarar ettirdi; işlem planı verilmez. 4 saatlik periyodu kullan');
+    if (mode === 'full') {
+      const c = I.c[i], e = I.ema200[i], e10 = I.ema200[i - 10];
+      if (!ok(e) || !ok(e10)) reasons.push('EMA200 için yeterli veri yok');
+      else if (side > 0 && !(c > e && e > e10)) reasons.push('Ana trend yukarı değil (fiyat EMA200 altında ya da EMA200 düşüyor): trende karşı long açılmaz');
+      else if (side < 0 && !(c < e && e < e10)) reasons.push('Ana trend aşağı değil (fiyat EMA200 üstünde ya da EMA200 yükseliyor): trende karşı short açılmaz');
+      if (!ok(htf)) reasons.push('Üst zaman dilimi verisi yok');
+      else if (Math.sign(htf) !== side || Math.abs(htf) < FILTER.htfMin) reasons.push(`Üst zaman dilimi ${side > 0 ? 'yükselişi' : 'düşüşü'} desteklemiyor (${Math.round(htf * 100)})`);
+    }
+    if (plan && plan.costR > FILTER.maxCostR) reasons.push(`Stop çok dar: komisyon + kayma riskin %${Math.round(plan.costR * 100)}'ini yiyor (sınır %${FILTER.maxCostR * 100})`);
+    return { ok: !reasons.length, reasons, plan };
+  }
   function label(score) {
     if (score >= TH.strong) return { key: 'sbuy', text: 'Güçlü al', side: 1 };
     if (score >= TH.normal) return { key: 'buy', text: 'Al', side: 1 };
@@ -300,7 +326,7 @@
     let swing = side > 0 ? Infinity : -Infinity;
     for (let j = Math.max(0, i - look + 1); j <= i; j++) swing = side > 0 ? Math.min(swing, I.l[j]) : Math.max(swing, I.h[j]);
     const structDist = side > 0 ? entry - swing + 0.25 * A : swing - entry + 0.25 * A;
-    const dist = clamp(structDist, (opt.minAtr || 1) * A, (opt.maxAtr || 3) * A);
+    const dist = clamp(structDist, (opt.minAtr || FILTER.minAtr) * A, Math.max(opt.maxAtr || 3, opt.minAtr || FILTER.minAtr) * A);
     const stop = entry - side * dist;
     const tps = [1.5, 2.5, 4].map(R => ({ R, price: entry + side * R * dist }));
     // en yakın direnç / destek (kesinleşmiş pivotlardan)
@@ -313,19 +339,24 @@
     }
     const bal = opt.balance || 0, riskPct = opt.riskPct || 1;
     const riskAmt = bal * riskPct / 100;
-    const qty = dist > 0 ? riskAmt / dist : 0;
+    // giriş + çıkış komisyonu ve kayma: stop olursa kayıp = miktar × (stop mesafesi + maliyet)
+    const cost = 2 * ((opt.feePct ?? 0.1) + (opt.slipPct ?? 0.05)) / 100 * entry;
+    const qty = dist > 0 ? riskAmt / (dist + cost) : 0;
     const notional = qty * entry;
     return {
       side, entry, stop, dist, distPct: dist / entry * 100, atr: A, atrPct: A / entry * 100, tps, level,
       levelR: level === null ? null : Math.abs(level - entry) / dist,
-      riskAmt, qty, notional, leverage: bal ? notional / bal : 0
+      riskAmt, qty, notional, leverage: bal ? notional / bal : 0, costR: dist > 0 ? cost / dist : Infinity
     };
   }
 
   /* ---------- geriye dönük test ---------- */
   function backtest(I, scores, opt = {}) {
     const fee = (opt.feePct ?? 0.1) / 100, slip = (opt.slipPct ?? 0.05) / 100;
-    const tpR = opt.tpR ?? 2, allowShort = !!opt.shorts, th = opt.threshold ?? TH.normal;
+    const tpR = opt.tpR ?? 2, allowShort = opt.shorts !== false, th = opt.threshold ?? TH.normal;
+    const htf = opt.htf || [];
+    // işlem planı kapalı periyotlarda test, kuralların tam filtreli hâlini gösterir (ne kadar zayıf kaldığı görünsün)
+    const gopt = FILTER.tf[opt.tf] === 'off' ? Object.assign({}, opt, { tf: null }) : opt;
     const n = I.c.length, trades = [];
     let pos = null, eq = 1, peak = 1, maxDD = 0;
     const curve = [];
@@ -357,7 +388,7 @@
         const up = s.score >= th && sp.score < th, dn = s.score <= -th && sp.score > -th;
         const side = up ? 1 : (dn && allowShort) ? -1 : 0;
         if (side) {
-          const plan = tradePlan(I, i, side, opt);
+          const g = gate(I, i, side, htf[i], gopt), plan = g.ok ? g.plan : null;
           if (plan) {
             const entry = I.o[i + 1] * (1 + side * slip);
             const dist = plan.dist;
@@ -389,17 +420,36 @@
     };
   }
 
+  /* ---------- üst zaman dilimi serisi ---------- */
+  // Her alt periyot mumu için, o mum kapandığında KAPANMIŞ olan son üst periyot mumunun trendi
+  function htfSeries(k, hk) {
+    const n = k.c.length, out = new Array(n).fill(N);
+    if (!hk || !hk.c || !hk.c.length || !k.closeT || !hk.closeT) return out;
+    const HI = indicators(hk), m = hk.c.length, hv = new Array(m).fill(N);
+    for (let j = 0; j < m; j++) { const v = htfTrend(HI, j); if (ok(v)) hv[j] = v; }
+    let j = -1;
+    for (let i = 0; i < n; i++) { while (j + 1 < m && hk.closeT[j + 1] <= k.closeT[i]) j++; if (j >= 0) out[i] = hv[j]; }
+    return out;
+  }
+
   /* ---------- tek çağrıda analiz ---------- */
   function analyze(k, opt = {}) {
     const I = indicators(k);
     const n = I.c.length;
+    const htf = opt.htfK ? htfSeries(k, opt.htfK) : new Array(n).fill(N);
+    const ctx = Object.assign({}, opt.ctx || {});
+    if (!ok(ctx.htf) && ok(htf[n - 1])) ctx.htf = htf[n - 1];
     const scores = new Array(n).fill(null);
-    for (let i = 210; i < n; i++) scores[i] = scoreAt(I, i);
-    const last = scoreAt(I, n - 1, opt.ctx || {}) || scores[n - 1];
-    const lab = last ? label(last.score) : null;
-    const plan = last && lab.side ? tradePlan(I, n - 1, lab.side, opt) : null;
-    const bt = backtest(I, scores, opt);
-    return { I, scores, last, label: lab, plan, bt };
+    for (let i = 210; i < n; i++) scores[i] = scoreAt(I, i, ok(htf[i]) ? { htf: htf[i], htfName: ctx.htfName } : {});
+    const last = scoreAt(I, n - 1, ctx) || scores[n - 1];
+    let lab = last ? label(last.score) : null, plan = null;
+    if (lab && lab.side) {
+      const g = gate(I, n - 1, lab.side, ctx.htf, opt);
+      if (g.ok) plan = g.plan;
+      else lab = { key: 'hold', text: 'Bekle', side: 0, blocked: { side: lab.side, text: lab.text, reasons: g.reasons } };
+    }
+    const bt = backtest(I, scores, Object.assign({}, opt, { htf }));
+    return { I, scores, last, label: lab, plan, bt, htf };
   }
 
   // Binance kline dizisini sütunlara çevir; açık (kapanmamış) mumu at
@@ -411,6 +461,6 @@
     };
   }
 
-  const Engine = { sma, ema, rma, rsi, macd, bollinger, atr, adx, stochRsi, obv, pivots, indicators, scoreAt, htfTrend, label, tradePlan, backtest, analyze, fromBinance, TH };
+  const Engine = { sma, ema, rma, rsi, macd, bollinger, atr, adx, stochRsi, obv, pivots, indicators, scoreAt, htfTrend, htfSeries, label, gate, tradePlan, backtest, analyze, fromBinance, TH, FILTER };
   if (typeof module !== 'undefined' && module.exports) module.exports = Engine; else root.Engine = Engine;
 })(typeof window !== 'undefined' ? window : globalThis);

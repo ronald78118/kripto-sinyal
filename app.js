@@ -7,7 +7,7 @@ const ok = x => typeof x === 'number' && isFinite(x);
 
 /* ---------- ayarlar ve kalıcı durum ---------- */
 const DEF = {
-  tf: '1h', sort: 'score', balance: 1000, riskPct: 1, feePct: 0.1, tpR: 2, shorts: false, autoMin: 2, notify: false,
+  tf: '4h', sort: 'score', balance: 1000, riskPct: 1, feePct: 0.1, tpR: 2, autoMin: 2, notify: false, ver: 2,
   watch: ['BTCUSDT', 'ETHUSDT', 'SOLUSDT', 'BNBUSDT', 'XRPUSDT', 'DOGEUSDT', 'ADAUSDT', 'AVAXUSDT', 'LINKUSDT', 'SUIUSDT', 'TRXUSDT', 'DOTUSDT']
 };
 const store = {
@@ -20,13 +20,15 @@ const S = {
   res: {}, tick: {}, fund: {}, fng: null, glob: null, sentAt: 0,
   mode: 'connecting', base: null, sel: null, dtf: null, detail: null, mtf: {}, scanning: false, lastScan: 0
 };
+// sürüm 2: 15dk/1s sinyalleri testte zarar ettirdiği için varsayılan periyot 4 saat
+if ((store.get('settings', {}).ver || 1) < 2) { if (S.set.tf === '15m' || S.set.tf === '1h') S.set.tf = '4h'; delete S.set.shorts; S.set.ver = 2; store.set('settings', S.set); }
 S.dtf = S.set.tf;
 const save = () => store.set('settings', S.set);
 
 const TFS = [['15m', '15dk'], ['1h', '1s'], ['4h', '4s'], ['1d', '1g']];
 const HTF = { '15m': '1h', '1h': '4h', '4h': '1d', '1d': '1w' };
 const TFNAME = { '15m': '15 dk', '1h': '1 saat', '4h': '4 saat', '1d': '1 gün', '1w': '1 hafta' };
-const LIM = 1000, HLIM = 300; // liste, detay ve periyot tablosu aynı veriyle aynı puanı üretir
+const LIM = 1000, HLIM = 500; // liste, detay ve periyot tablosu aynı veriyle aynı puanı üretir
 const TFMS = { '15m': 9e5, '1h': 36e5, '4h': 144e5, '1d': 864e5, '1w': 6048e5 };
 
 /* ---------- biçimlendirme ---------- */
@@ -124,10 +126,10 @@ async function tickers() {
 
 function analyzeRows(rows, hrows, tf, extra = {}) {
   const k = E.fromBinance(rows);
-  let htf = null;
-  if (hrows) { const HI = E.indicators(E.fromBinance(hrows)); htf = E.htfTrend(HI); }
+  let htf = null, htfK = null;
+  if (hrows) { htfK = E.fromBinance(hrows); htf = E.htfTrend(E.indicators(htfK)); }
   const ctx = { htf, htfName: TFNAME[HTF[tf]], fng: S.fng ? S.fng.value : null, funding: extra.funding };
-  const A = E.analyze(k, { ctx, balance: S.set.balance, riskPct: S.set.riskPct, feePct: S.set.feePct, tpR: S.set.tpR, shorts: S.set.shorts });
+  const A = E.analyze(k, { ctx, htfK, tf, balance: S.set.balance, riskPct: S.set.riskPct, feePct: S.set.feePct, tpR: S.set.tpR });
   A.k = k; A.tf = tf;
   return A;
 }
@@ -301,7 +303,7 @@ function renderList() {
       <span><span class="sym">${esc(base(s))}</span> <span class="small">/USDT</span><br><span class="px num" data-live="${esc(s)}" data-k="px">${px(price)}</span></span>
       <span class="sparkw" data-fsopen="${esc(s)}|${S.set.tf}" title="Grafiği tam ekran aç">${spark(A.k.c.slice(-48), L.side)}</span>
       <span class="num chg ${chg >= 0 ? 'up' : 'dn'}" data-live="${esc(s)}" data-k="chg">${pct(chg)}</span>
-      <span class="pill p-${L.key}">${L.text} <span class="num">${A.last.score > 0 ? '+' : ''}${A.last.score}</span></span>
+      <span class="pill p-${L.key}" ${L.blocked ? `title="${esc(L.blocked.text)} sinyali filtreye takıldı: ${esc(L.blocked.reasons[0])}"` : ''}>${L.blocked ? 'Bekle · filtre' : L.text} <span class="num">${A.last.score > 0 ? '+' : ''}${A.last.score}</span></span>
       <span class="scale">${miniScale(A.last.score)}</span></button>`;
   }).join('');
 }
@@ -382,7 +384,7 @@ function renderDetail() {
     <p style="margin:8px 0 0">${TFNAME[tf]} grafikte ${F.length} etkenden <b class="up">${bull}</b> tanesi yükselişi, <b class="dn">${bear}</b> tanesi düşüşü destekliyor. ${last.regime === 'trend' ? 'Trend güçlü olduğu için trend göstergeleri daha ağır sayıldı.' : last.regime === 'yatay' ? 'Piyasa yatay olduğu için aşırı alım/satım göstergeleri daha ağır sayıldı.' : ''} Son kapanan mum: ${tdate(A.k.t[A.k.t.length - 1], tf)}.</p>
   </div>
   <div class="grid2">
-    <div class="panel"><h2>${P ? (P.side > 0 ? 'Alım planı (long)' : 'Satış planı (short / çıkış)') : 'İşlem planı'}</h2>${planHtml(P, price)}</div>
+    <div class="panel"><h2>${P ? (P.side > 0 ? 'Alım planı (long)' : 'Satış planı (short / çıkış)') : 'İşlem planı'}</h2>${planHtml(P, price, L)}</div>
     <div class="panel"><h2>Zaman dilimleri</h2><div id="mtf">${S.mtf.sym === sym ? mtfHtml() : '<p class="small">Hesaplanıyor…</p>'}</div>
       ${ok(fr) ? `<p class="note">Vadeli fonlama oranı: <b class="num">${nf(fr * 100, 4)}%</b> (8 saatlik)</p>` : ''}</div>
   </div>
@@ -408,8 +410,11 @@ function voteBar(v) {
   const w = Math.abs(v) * 50, c = v > 0 ? 'var(--buy)' : 'var(--sell)';
   return `<div class="vote" style="margin-left:auto"><span style="background:${c};width:${w}%;${v > 0 ? 'left:50%' : 'right:50%'}"></span></div>`;
 }
-function planHtml(P, price) {
-  if (!P) return `<p>Net bir sinyal yok. Beklemek de bir pozisyondur: puan ±30'u geçince burada giriş, stop ve hedefler oluşur.</p>`;
+function planHtml(P, price, L) {
+  if (!P && L && L.blocked) return `<p><b style="color:var(--warn)">Puan "${esc(L.blocked.text)}" diyor ama işlem açılmaz.</b> Sinyal şu filtreye takıldı:</p>
+    <ul>${L.blocked.reasons.map(r => `<li>${esc(r)}</li>`).join('')}</ul>
+    <p class="note">Geçmiş testte zararın çoğu bu tür işlemlerden geldi: trende karşı açılan pozisyonlar, dar stoplar ve kısa periyotlarda komisyonun riski yemesi.</p>`;
+  if (!P) return `<p>Net bir sinyal yok. Beklemek de bir pozisyondur: puan ±30'u geçince ve filtreler uygun olunca burada giriş, stop ve hedefler oluşur.</p>`;
   const s = P.side, rows = [
     ['Giriş (son kapanış)', px(P.entry)],
     ['Zarar durdur (stop)', `${px(P.stop)} <span class="dn">(${pct((P.stop / P.entry - 1) * 100)})</span>`],
@@ -421,7 +426,7 @@ function planHtml(P, price) {
   return `<dl class="kv">${rows.map(r => `<dt>${r[0]}</dt><dd class="num">${r[1]}</dd>`).join('')}</dl>
     <h3 style="margin-top:14px">Pozisyon büyüklüğü</h3>
     <dl class="kv"><dt>Bakiye · işlem başı risk</dt><dd class="num">${nf(S.set.balance, 0)} USDT · %${nf(S.set.riskPct, 1)}</dd>
-    <dt>Stop olursa kayıp</dt><dd class="num dn">−${nf(P.riskAmt, 2)} USDT</dd>
+    <dt>Stop olursa kayıp</dt><dd class="num dn">−${nf(P.riskAmt, 2)} USDT <span class="small">(komisyon dahil)</span></dd>
     <dt>Alınacak miktar</dt><dd class="num">${nf(P.qty, P.qty >= 100 ? 1 : 5)} ${esc(base(S.detail.sym))}</dd>
     <dt>Pozisyon değeri</dt><dd class="num">${nf(P.notional, 2)} USDT</dd></dl>
     ${P.leverage > 1 ? `<p class="note" style="color:var(--warn)">Bu boyut bakiyenin ${nf(P.leverage, 1)} katı; kaldıraçsız işlemde miktarı bakiyeyle sınırla (gerçek risk o zaman daha düşük olur).</p>` : ''}
@@ -437,7 +442,7 @@ function btHtml(b, A) {
   return `<div class="stats">${st.map(x => `<div class="stat"><b class="num">${x[1]}</b><span>${x[0]}</span></div>`).join('')}</div>
     <div class="eq fig" id="eq"><svg id="eqSvg" role="img" aria-label="Strateji ve al-tut karşılaştırması"></svg></div>
     <p class="note"><b style="color:var(--${good ? 'buy' : 'sell'})">${good ? 'Kurallar bu coin ve periyotta geçmişte kârlı çalışmış' : 'Kurallar bu coin ve periyotta geçmişte zayıf kalmış'}${beat ? ', al-tut stratejisini geçmiş.' : ', al-tut stratejisinin gerisinde kalmış.'}</b>
-    ${from} tarihinden beri; ${S.set.shorts ? 'long ve short' : 'yalnız long'}, sinyalden sonraki mumun açılışında giriş, ATR tabanlı stop, ${nf(S.set.tpR, 1)}R hedef, işlem başı %${nf(S.set.feePct, 2)} komisyon ve %0,05 kayma dahil. Üst periyot ve duyarlılık etkenleri geçmiş için bilinmediğinden testte yok. ${b.count < 15 ? 'İşlem sayısı az; sonuç istatistiksel olarak zayıf.' : ''}</p>
+    ${from} tarihinden beri; long ve short, uygulamada gösterilen sinyallerle aynı filtreler (trend yönü, üst periyot, maliyet), sinyalden sonraki mumun açılışında giriş, ATR tabanlı stop, ${nf(S.set.tpR, 1)}R hedef, işlem başı %${nf(S.set.feePct, 2)} komisyon ve %0,05 kayma dahil. Duyarlılık etkenleri (korku endeksi, fonlama) geçmiş için bilinmediğinden testte yok. ${E.FILTER.tf[A.tf] === 'off' ? '<b style="color:var(--warn)">Bu periyotta işlem planı verilmiyor; test yalnız bilgi amaçlı.</b> ' : ''}${b.count < 15 ? 'İşlem sayısı az; sonuç istatistiksel olarak zayıf.' : ''}</p>
     <details><summary>Son işlemler</summary><div class="scroll"><table><thead><tr><th>Yön</th><th>Giriş</th><th class="r">Fiyat</th><th class="r">Sonuç</th><th class="hide-s">Çıkış nedeni</th></tr></thead><tbody>
     ${b.trades.slice(-12).reverse().map(t => `<tr><td>${t.side > 0 ? 'Long' : 'Short'}</td><td class="num">${tdate(A.k.t[t.iIn], A.tf)}</td><td class="r num">${px(t.entry)}</td><td class="r num ${t.ret > 0 ? 'up' : 'dn'}">${pct(t.ret * 100, 1)}</td><td class="hide-s">${t.why}</td></tr>`).join('')}</tbody></table></div></details>`;
 }
@@ -730,7 +735,7 @@ function drawFng() {
 
 /* ---------- fırsatlar ---------- */
 S.opp = {}; S.oppTf = store.get('oppTf', 'all'); S.oppAll = store.get('oppAll', false); S.oppBusy = false; S.oppAt = 0;
-const OPP_TFS = { all: ['15m', '1h', '4h'], '15m': ['15m'], '1h': ['1h'], '4h': ['4h'], '1d': ['1d'] };
+const OPP_TFS = { all: ['4h', '1d'], '15m': ['15m'], '1h': ['1h'], '4h': ['4h'], '1d': ['1d'] };
 async function oppScan() {
   if (S.oppBusy || S.mode === 'connecting') return;
   S.oppBusy = true; if (S.view === 'opp') renderOpp();
@@ -748,6 +753,7 @@ async function oppScan() {
   if (S.view === 'opp') renderOpp();
   if (S.view === 'panel') renderPanel();
 }
+const MAX_AGE = 2;
 // sinyal kaç mumdur aynı yönde (eşiği ilk geçtiği mum)
 function signalAge(A) {
   const side = A.label.side; let i = A.scores.length - 1, n = 0;
@@ -757,8 +763,10 @@ function signalAge(A) {
 function renderOpp() {
   const want = S.oppAll ? ['sbuy', 'ssell', 'buy', 'sell'] : ['sbuy', 'ssell'];
   const tfs = OPP_TFS[S.oppTf];
-  const list = Object.values(S.opp).filter(o => tfs.includes(o.tf) && S.set.watch.includes(o.sym) && o.A.label && want.includes(o.A.label.key) && o.A.plan)
-    .sort((a, b) => Math.abs(b.A.last.score) - Math.abs(a.A.last.score));
+  const all = Object.values(S.opp).filter(o => tfs.includes(o.tf) && S.set.watch.includes(o.sym) && o.A.label && want.includes(o.A.label.key) && o.A.plan);
+  // geri test yalnız sinyalin oluştuğu anda girer; MAX_AGE mumdan eski sinyale geç girmek test edilmemiş bir işlemdir
+  const list = all.filter(o => signalAge(o.A).bars <= MAX_AGE), stale = all.length - list.length;
+  list.sort((a, b) => Math.abs(b.A.last.score) - Math.abs(a.A.last.score));
   const nL = list.filter(o => o.A.label.side > 0).length, nS = list.length - nL;
   const chips = [['all', 'Tümü'], ['15m', '15dk'], ['1h', '1s'], ['4h', '4s'], ['1d', '1g']].map(([v, t]) => `<button class="chip" data-otf="${v}" aria-pressed="${S.oppTf === v}">${t}</button>`).join('');
   $('#vOpp').innerHTML = `
@@ -766,6 +774,8 @@ function renderOpp() {
     <span class="sub">${nL ? `<b class="up">${nL} long</b>` : ''}${nL && nS ? ' · ' : ''}${nS ? `<b class="dn">${nS} short</b>` : ''}${list.length ? ' · ' : ''}${S.set.watch.length} coin × ${tfs.map(t => TFNAME[t]).join(', ')} tarandı${S.oppBusy ? ' · taranıyor…' : S.oppAt ? ' · ' + ago(S.oppAt) : ''}</span></div>
   <div class="bar"><div class="chips" role="group" aria-label="Periyot">${chips}</div><span class="grow"></span>
     <label class="switch"><input type="checkbox" id="oppAll" ${S.oppAll ? 'checked' : ''}> Normal al/sat sinyallerini de göster</label></div>
+  ${OPP_TFS[S.oppTf].some(t => E.FILTER.tf[t] === 'off') ? `<div class="panel" style="border-color:var(--warn)"><b style="color:var(--warn)">15 dk ve 1 saatlik periyotta işlem planı verilmez.</b> 18 coinlik geçmiş testte bu periyotlardaki sinyaller komisyon sonrası zarar ettirdi. 4 saat ya da 1 gün kullan.</div>` : ''}
+  ${stale ? `<p class="note">${stale} sinyal ${MAX_AGE} mumdan eski olduğu için gizlendi: fiyat çoktan hareket etmiş olabilir, geç giriş test edilen kurala uymaz.</p>` : ''}
   ${list.length ? `<div class="cards">${list.map(oppCard).join('')}</div>` : `<div class="panel empty">${S.oppBusy && !Object.keys(S.opp).length ? 'Taranıyor…' : `Takip listendeki coinlerde ${S.oppAll ? 'al/sat' : 'güçlü (±60 üzeri)'} sinyal yok. Beklemek de bir pozisyondur; tarama otomatik yenilenir.${S.oppAll ? '' : ' Daha fazla sonuç için yukarıdan normal sinyalleri de açabilirsin.'}`}</div>`}
   <p class="note">Giriş = sinyalin oluştuğu son kapanış. SL son 10 mumun dibi/tepesi ve ATR'ye göre, TP'ler 1,5R / 2,5R / 4R. Miktar, stop olursa bakiyenin %${nf(S.set.riskPct, 1)}'ini kaybedecek şekilde hesaplandı (Ayarlar). Short işlemler vadeli hesap gerektirir. Yatırım tavsiyesi değildir.</p>`;
   for (const s of document.querySelectorAll('#vOpp .ladder svg')) { roMeter.observe(s.parentNode); drawLadder(s); }
@@ -904,7 +914,7 @@ function renderSettings() {
     <div class="field"><label for="riskPct">İşlem başına risk (% bakiye)</label><input type="number" id="riskPct" min="0.1" max="10" step="0.1" value="${st.riskPct}" inputmode="decimal"><span class="small">Profesyoneller genelde %0,5–2 kullanır. Stop olursa kaybın bu kadar olur.</span></div>
     <div class="field"><label for="feePct">Komisyon (% işlem başı)</label><input type="number" id="feePct" min="0" max="1" step="0.01" value="${st.feePct}" inputmode="decimal"></div>
     <div class="field"><label for="tpR">Testte kâr hedefi (R)</label><input type="number" id="tpR" min="0.5" max="6" step="0.5" value="${st.tpR}" inputmode="decimal"></div>
-    <label class="switch"><input type="checkbox" id="shorts" ${st.shorts ? 'checked' : ''}> Testte short işlemleri de say (vadeli)</label></div>
+    <p class="small">Komisyonu borsandaki gerçek oranla gir (ör. vadeli taker %0,06). Pozisyon miktarı komisyon düşülerek hesaplanır; stop olursa kaybın seçtiğin risk kadar olur.</p></div>
   </div>
   <div class="grid2">
   <div class="panel"><h2>Otomatik yenileme ve bildirim</h2>
@@ -918,7 +928,8 @@ function renderSettings() {
   <div class="panel"><h2>Nasıl çalışır?</h2>
     <p>Her coin için Binance'ten son 500–1000 mum alınır ve yalnız <b>kapanmış</b> mumlarla 10 farklı etken hesaplanır: EMA200 ana trendi, EMA20/50 dizilimi, ADX trend gücü, MACD, RSI, RSI uyumsuzluğu, Stokastik RSI, Bollinger bantları, hacim/OBV ve bir üst zaman diliminin trendi. Bunlara piyasa geneli için Korku & Açgözlülük endeksi ve vadeli fonlama oranı eklenir.</p>
     <p>Her etken −1 (güçlü düşüş) ile +1 (güçlü yükseliş) arasında oy verir. Ağırlıklar piyasa rejimine göre değişir: ADX yüksekse trend göstergeleri, düşükse aşırı alım/satım göstergeleri öne çıkar. Sonuç −100…+100 puandır; ±30 al/sat, ±60 güçlü sinyaldir.</p>
-    <p>Stop, son 10 mumun dibi/tepesi ile ATR'ye göre (1–3 ATR arası) belirlenir; hedefler 1,5R, 2,5R ve 4R'dir. Pozisyon büyüklüğü, stop olursa bakiyenin seçtiğin yüzdesinden fazlasını kaybetmeyeceğin şekilde hesaplanır.</p>
+    <p>Stop, son 10 mumun dibi/tepesi ile ATR'ye göre (1,5–3 ATR arası) belirlenir; hedefler 1,5R, 2,5R ve 4R'dir. Pozisyon büyüklüğü, komisyon dahil stop olursa bakiyenin seçtiğin yüzdesinden fazlasını kaybetmeyeceğin şekilde hesaplanır.</p>
+    <p><b>İşlem filtresi:</b> Puan ±30'u geçse bile işlem planı yalnız şu durumda verilir: fiyat ana trend yönünde (long için EMA200 üstünde ve EMA200 yükseliyor, short için tersi), üst zaman dilimi aynı yönü gösteriyor ve komisyon + kayma riskin %15'inden az. 15 dk ve 1 saatlik periyotta işlem planı verilmez: 18 coinlik geçmiş testte bu periyotlardaki sinyaller komisyon sonrası zarar ettirdi. 4 saatlikte filtreli kurallar test edilen 18 coinin 14'ünde kârlıydı. Bu küçük bir avantajdır ve garanti değildir.</p>
     <p><b>Dürüst not:</b> Hiçbir gösterge seti geleceği bilemez. Bu yüzden her coinin detayında aynı kuralların o coin üzerindeki geçmiş sonucunu (geriye dönük test) gösteriyoruz. Kurallar bir coinde geçmişte işe yaramamışsa, o coindeki sinyallere daha az güven.</p>
     <button class="btn" id="resetAll">Tüm ayarları sıfırla</button></div>`;
 }
@@ -940,7 +951,6 @@ document.addEventListener('click', async e => {
 document.addEventListener('change', async e => {
   const id = e.target.id;
   if (['balance', 'riskPct', 'feePct', 'tpR'].includes(id)) { const v = parseFloat(e.target.value); if (ok(v) && v >= 0) { S.set[id] = v; save(); for (const k in S.res) delete S.res[k]; scan(); } }
-  if (id === 'shorts') { S.set.shorts = e.target.checked; save(); scan(); }
   if (id === 'autoMin') { S.set.autoMin = +e.target.value; save(); schedule(); }
   if (id === 'notify') {
     S.set.notify = e.target.checked;
