@@ -104,7 +104,11 @@ async function loadSentiment(force) {
   const jobs = [
     getJSON('https://api.alternative.me/fng/?limit=30').then(j => { const d = j.data || []; S.fng = { value: +d[0].value, cls: fngTr(+d[0].value), hist: d.map(x => +x.value).reverse(), t: +d[0].timestamp * 1000 }; }),
     getJSON('https://api.coingecko.com/api/v3/global').then(j => { const d = j.data; S.glob = { mcap: d.total_market_cap.usd, vol: d.total_volume.usd, chg: d.market_cap_change_percentage_24h_usd, btc: d.market_cap_percentage.btc, eth: d.market_cap_percentage.eth, coins: d.active_cryptocurrencies }; }),
-    getJSON('https://fapi.binance.com/fapi/v1/premiumIndex').then(j => { S.fund = {}; for (const x of j) S.fund[x.symbol] = { rate: +x.lastFundingRate, mark: +x.markPrice, next: x.nextFundingTime }; })
+    // Binance vadeli API'si tarayıcıya izin vermiyor (CORS); fonlama oranı Gate.io'dan, 8 saatliğe çevrilerek alınır
+    getJSON('https://api.gateio.ws/api/v4/futures/usdt/contracts', 20000).then(j => {
+      S.fund = {};
+      for (const x of j) { const r = +x.funding_rate, iv = +x.funding_interval || 28800; if (ok(r)) S.fund[x.name.replace('_', '')] = { rate: r * 28800 / iv, mark: +x.mark_price, next: x.funding_next_apply * 1000 }; }
+    })
   ];
   await Promise.allSettled(jobs);
 }
@@ -278,6 +282,11 @@ function renderList() {
   const ch = x => S.tick[x.s]?.chg ?? x.r?.chg ?? -999;
   const so = S.set.sort;
   items.sort((a, b) => so === 'score' ? sc(b) - sc(a) : so === '-score' ? (sc(a) === -999 ? 1 : sc(b) === -999 ? -1 : sc(a) - sc(b)) : so === 'chg' ? ch(b) - ch(a) : a.s.localeCompare(b.s));
+  const done = S.set.watch.map(x => S.res[x]).filter(r => r && r.A && r.tf === S.set.tf);
+  const nb = done.filter(r => r.A.label.side > 0).length, ns = done.filter(r => r.A.label.side < 0).length;
+  const btc = S.tick.BTCUSDT;
+  $('#strip').innerHTML = `<div><span>Al sinyali</span><b class="up num">${nb}</b></div><div><span>Sat sinyali</span><b class="dn num">${ns}</b></div>
+    <div><span>Korku/Açgözlülük</span><b class="num">${S.fng ? S.fng.value : '–'}</b></div><div><span>BTC</span><b class="num ${btc && btc.chg >= 0 ? 'up' : btc ? 'dn' : ''}">${btc ? pct(btc.chg, 1) : '–'}</b></div>`;
   if (!S.set.watch.length) { $('#list').innerHTML = '<div class="panel empty">Takip listen boş. Ayarlar sekmesinden coin ekle.</div>'; return; }
   $('#list').innerHTML = items.map(({ s, r }) => {
     if (!r) return `<div class="skel" aria-label="${esc(base(s))} yükleniyor"></div>`;
@@ -285,7 +294,7 @@ function renderList() {
     const A = r.A, L = A.label, t = S.tick[s], price = t?.c ?? r.close, chg = t?.chg ?? r.chg;
     return `<button class="row${S.sel === s && wide() ? ' sel' : ''}" data-coin="${esc(s)}">
       <span><span class="sym">${esc(base(s))}</span> <span class="small">/USDT</span><br><span class="px num" data-live="${esc(s)}" data-k="px">${px(price)}</span></span>
-      ${spark(A.k.c.slice(-48), L.side)}
+      <span class="sparkw" data-fsopen="${esc(s)}|${S.set.tf}" title="Grafiği tam ekran aç">${spark(A.k.c.slice(-48), L.side)}</span>
       <span class="num chg ${chg >= 0 ? 'up' : 'dn'}" data-live="${esc(s)}" data-k="chg">${pct(chg)}</span>
       <span class="pill p-${L.key}">${L.text} <span class="num">${A.last.score > 0 ? '+' : ''}${A.last.score}</span></span>
       <span class="scale">${miniScale(A.last.score)}</span></button>`;
@@ -346,6 +355,7 @@ function mtfHtml() {
 
 function renderDetail() {
   const D = S.detail; if (!D) return;
+  D.view.n0 = D.view.n0 || D.view.n;
   const { A, sym, tf } = D, L = A.label, last = A.last, P = A.plan, bt = A.bt;
   const t = S.tick[sym], price = t?.c ?? A.k.c[A.k.c.length - 1], chg = t?.chg ?? S.res[sym]?.chg;
   const F = last.factors, bull = F.filter(f => f.vote > 0.15).length, bear = F.filter(f => f.vote < -0.15).length;
@@ -373,9 +383,11 @@ function renderDetail() {
   </div>
   <div class="panel">
     <div class="bar" style="margin-bottom:6px"><h2 style="margin:0">Grafik</h2><span class="grow"></span>
-      <button class="ib" data-zoom="-1" aria-label="Uzaklaş">−</button><button class="ib" data-zoom="1" aria-label="Yakınlaş">+</button><button class="ib" data-zoom="0" aria-label="Sıfırla" title="Son mumlara dön">⟲</button></div>
-    <div class="chart" id="chart"><canvas id="cv"></canvas><div class="tip" id="tip"></div></div>
-    <div class="legend"><span><i style="background:var(--ink)"></i>EMA20</span><span><i style="background:var(--ptr)"></i>EMA50</span><span><i style="background:var(--mute)"></i>EMA200</span><span><i style="background:color-mix(in srgb,var(--mute) 35%,transparent);height:8px"></i>Bollinger</span><span>▲▼ geçmiş test işlemleri</span><span>Alt paneller: RSI, MACD</span></div>
+      <button class="ib" data-zoom="-1" aria-label="Uzaklaş">−</button><button class="ib" data-zoom="1" aria-label="Yakınlaş">+</button><button class="ib" data-zoom="0" aria-label="Sıfırla" title="Son mumlara dön">⟲</button>
+      <button class="btn pri" data-fsopen="${esc(sym)}|${tf}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" style="vertical-align:-3px;margin-right:6px"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>Tam ekran</button></div>
+    <div class="tip" id="tip"></div>
+    <div class="chart" id="chart"><canvas id="cv"></canvas></div>
+    <div class="legend"><span><i class="sw sw-ema20"></i>EMA20</span><span><i class="sw sw-ema50"></i>EMA50</span><span><i class="sw sw-ema200"></i>EMA200</span><span><i class="sw sw-bb"></i>Bollinger</span><span>▲▼ test işlemleri</span><span>Grafiğe dokun: tam ekran, tüm göstergeler</span></div>
   </div>
   <div class="panel"><h2>Sinyali oluşturan etkenler</h2><div class="scroll"><table>
     <thead><tr><th>Etken</th><th class="hide-s">Açıklama</th><th class="r">Oy</th><th class="r">Ağırlık</th></tr></thead>
@@ -426,7 +438,7 @@ function btHtml(b, A) {
 }
 
 /* ---------- çizimler ---------- */
-function drawAll() { drawMeter(); drawChart(); drawEq(); drawFng(); for (const s of document.querySelectorAll('svg[data-ladder]')) drawLadder(s); }
+function drawAll() { drawMeter(); drawChart(); drawFs(); drawEq(); drawFng(); for (const s of document.querySelectorAll('svg[data-ladder]')) drawLadder(s); }
 const roMeter = new ResizeObserver(() => drawAll());
 function drawMeter() {
   const s = $('#meterSvg'); if (!s || !S.detail) return;
@@ -447,109 +459,214 @@ function drawMeter() {
   s.innerHTML = g;
 }
 
-let cvState = null;
+/* ---------- grafik motoru (detay ve tam ekran aynı kodu kullanır) ---------- */
+const IND = [['ema20', 'EMA 20'], ['ema50', 'EMA 50'], ['ema200', 'EMA 200'], ['bb', 'Bollinger'], ['vol', 'Hacim'], ['plan', 'Giriş / SL / TP'], ['trades', 'Test işlemleri'],
+  ['rsi', 'RSI'], ['macd', 'MACD'], ['srsi', 'Stoch RSI'], ['adx', 'ADX / DI'], ['obv', 'OBV']];
+const SUBS = ['rsi', 'macd', 'srsi', 'adx', 'obv'];
+const SMALL_IND = { ema20: 1, ema50: 1, ema200: 1, bb: 1, vol: 1, plan: 1, trades: 1, rsi: 1, macd: 1 };
+S.fsInd = Object.assign({ ema20: 1, ema50: 1, ema200: 1, bb: 1, vol: 1, plan: 1, trades: 1, rsi: 1, macd: 1, srsi: 1, adx: 1, obv: 0 }, store.get('fsInd', {}));
+S.fs = null;
+const axisW = W => W < 520 ? 58 : 72;
+function setN(D, n) {
+  const V = D.view, len = D.A.k.c.length;
+  V.n = Math.round(Math.min(len, Math.max(20, n))); V.end = Math.max(V.n, Math.min(len, V.end));
+}
+function zoomD(D, d) { if (!D) return; if (d === 0) { D.view.end = D.A.k.c.length; setN(D, D.view.n0); } else setN(D, D.view.n * (d > 0 ? 0.8 : 1.25)); }
+function bindChart(cv, getD, redraw, onTap) {
+  const pts = new Map(); let drag = null, pinch = null;
+  cv.onpointerdown = e => {
+    const D = getD(); if (!D) return;
+    pts.set(e.pointerId, e.clientX); try { cv.setPointerCapture(e.pointerId); } catch { }
+    if (pts.size === 1) drag = { x: e.clientX, end: D.view.end, moved: false };
+    else if (pts.size === 2) { const [a, b] = [...pts.values()]; pinch = { d: Math.abs(a - b) || 1, n: D.view.n }; drag = null; }
+  };
+  cv.onpointermove = e => {
+    const D = getD(); if (!D) return;
+    const r = cv.getBoundingClientRect(), V = D.view;
+    if (pts.has(e.pointerId)) pts.set(e.pointerId, e.clientX);
+    if (pinch && pts.size === 2) { const [a, b] = [...pts.values()]; setN(D, pinch.n * pinch.d / (Math.abs(a - b) || 1)); }
+    else if (drag && pts.size === 1) {
+      const dx = e.clientX - drag.x; if (Math.abs(dx) > 8) drag.moved = true;
+      if (drag.moved) { const cw = (r.width - axisW(r.width)) / V.n; V.end = Math.round(Math.min(D.A.k.c.length, Math.max(V.n, drag.end - dx / cw))); }
+    }
+    D.hover = e.clientX - r.left; redraw();
+  };
+  cv.onpointerup = cv.onpointercancel = e => {
+    const tap = drag && !drag.moved && pts.size === 1 && e.type === 'pointerup';
+    pts.delete(e.pointerId); if (pts.size < 2) pinch = null; drag = null;
+    if (tap && onTap) onTap();
+  };
+  cv.onpointerleave = e => { if (e.pointerType === 'mouse') { const D = getD(); if (D) { D.hover = null; redraw(); } } };
+  cv.onwheel = e => { const D = getD(); if (!D) return; e.preventDefault(); zoomD(D, e.deltaY < 0 ? 1 : -1); redraw(); };
+}
 function setupChart() {
   const box = $('#chart'), cv = $('#cv'); if (!box) return;
   roMeter.disconnect(); roMeter.observe(box); const m = $('#meter'); if (m) roMeter.observe(m); const q = $('#eq'); if (q) roMeter.observe(q);
-  let drag = null;
-  cv.onpointerdown = e => { drag = { x: e.clientX, end: S.detail.view.end, moved: false }; cv.setPointerCapture(e.pointerId); };
-  cv.onpointermove = e => {
-    const r = cv.getBoundingClientRect(), V = S.detail.view;
-    if (drag) {
-      const dx = e.clientX - drag.x; if (Math.abs(dx) > 4) drag.moved = true;
-      const cw = (r.width - axisW(r.width)) / V.n;
-      V.end = Math.round(Math.min(S.detail.A.k.c.length, Math.max(V.n, drag.end - dx / cw)));
-    }
-    S.detail.hover = e.clientX - r.left; drawChart();
-  };
-  cv.onpointerup = cv.onpointercancel = () => { drag = null; };
-  cv.onpointerleave = () => { S.detail.hover = null; drawChart(); };
-  cv.onwheel = e => { e.preventDefault(); zoom(e.deltaY < 0 ? 1 : -1); };
+  const fc = $('#fsChart'); if (S.fs && fc) roMeter.observe(fc);
+  bindChart(cv, () => S.detail, drawChart, () => openFs(S.detail.sym, S.detail.tf));
 }
-function zoom(d) {
-  const V = S.detail.view, len = S.detail.A.k.c.length;
-  if (d === 0) { V.end = len; V.n = Math.min(wide() ? 140 : 80, len); }
-  else V.n = Math.round(Math.min(len, Math.max(30, V.n * (d > 0 ? 0.8 : 1.25))));
-  V.end = Math.max(V.n, Math.min(len, V.end)); drawChart();
-}
-document.addEventListener('click', e => { const z = e.target.closest('[data-zoom]'); if (z && S.detail) zoom(+z.dataset.zoom); });
-const axisW = W => W < 520 ? 58 : 72;
+function drawChart() { const cv = $('#cv'); if (cv && S.detail) drawChartTo(cv, $('#tip'), S.detail, SMALL_IND); }
+function drawFs() { const cv = $('#fcv'); if (cv && S.fs && S.fs.A) drawChartTo(cv, $('#ftip'), S.fs, S.fsInd); }
+document.addEventListener('click', e => {
+  const z = e.target.closest('[data-zoom]'); if (!z) return;
+  if (z.closest('#fs')) { zoomD(S.fs, +z.dataset.zoom); drawFs(); } else { zoomD(S.detail, +z.dataset.zoom); drawChart(); }
+});
 
-function drawChart() {
-  const cv = $('#cv'); if (!cv || !S.detail) return;
-  const W = cv.clientWidth, H = cv.clientHeight; if (!W) return;
+function drawChartTo(cv, tip, D, ind) {
+  const W = cv.clientWidth, H = cv.clientHeight; if (!W || !H) return;
   const dpr = devicePixelRatio || 1; cv.width = W * dpr; cv.height = H * dpr;
   const g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
-  const { A, view: V, tf } = S.detail, I = A.I, K = A.k, aw = axisW(W), i0 = V.end - V.n;
-  const Pl = A.plan, atEnd = !!Pl && V.end === K.c.length, padN = atEnd ? Math.max(6, Math.round(V.n * 0.22)) : 0;
+  const { A, view: V, tf } = D, I = A.I, K = A.k, aw = axisW(W), i0 = V.end - V.n;
+  const Pl = A.plan, atEnd = !!ind.plan && !!Pl && V.end === K.c.length, padN = atEnd ? Math.max(6, Math.round(V.n * 0.22)) : 0;
   const cw = (W - aw) / (V.n + padN);
-  const C = { buy: col('buy'), sell: col('sell'), ink: col('ink'), mute: col('mute'), line: col('line'), ptr: col('ptr'), panel: col('panel') };
-  const P1 = [0, H * 0.6], P2 = [H * 0.63, H * 0.8], P3 = [H * 0.83, H];
+  const C = { buy: col('buy'), sell: col('sell'), ink: col('ink'), mute: col('mute'), line: col('line'), ptr: col('ptr'), blue: col('blue'), violet: col('violet') };
+  const subs = SUBS.filter(k => ind[k]);
+  let subH = subs.length ? Math.max(56, Math.min(120, H * 0.16)) : 0;
+  if (H - subs.length * subH < H * 0.42) subH = H * 0.58 / subs.length;
+  const mainB = H - subs.length * subH;
+  const P1 = [0, mainB - (subs.length ? 6 : 0)];
   const xi = i => (i - i0 + 0.5) * cw;
+  g.font = '12px Geist, system-ui, sans-serif'; g.textBaseline = 'middle'; g.textAlign = 'left';
+  const line = (arr, c, w, y, dash) => { g.beginPath(); g.strokeStyle = c; g.lineWidth = w; g.setLineDash(dash || []); let st = false; for (let i = i0; i < V.end; i++) if (ok(arr[i])) { st ? g.lineTo(xi(i), y(arr[i])) : g.moveTo(xi(i), y(arr[i])); st = true; } g.stroke(); g.setLineDash([]); };
+  const hline = (y, c, dash) => { g.strokeStyle = c; g.lineWidth = 1; g.setLineDash(dash || []); g.beginPath(); g.moveTo(0, Math.round(y) + 0.5); g.lineTo(W - aw, Math.round(y) + 0.5); g.stroke(); g.setLineDash([]); };
   // ana panel ölçeği
   let lo = Infinity, hi = -Infinity;
-  for (let i = i0; i < V.end; i++) { lo = Math.min(lo, K.l[i], ok(I.bb.lo[i]) ? I.bb.lo[i] : Infinity); hi = Math.max(hi, K.h[i], ok(I.bb.up[i]) ? I.bb.up[i] : -Infinity); }
+  for (let i = i0; i < V.end; i++) {
+    lo = Math.min(lo, K.l[i]); hi = Math.max(hi, K.h[i]);
+    if (ind.bb && ok(I.bb.lo[i])) { lo = Math.min(lo, I.bb.lo[i]); hi = Math.max(hi, I.bb.up[i]); }
+  }
   if (atEnd) { lo = Math.min(lo, Pl.stop, Pl.tps[1].price); hi = Math.max(hi, Pl.stop, Pl.tps[1].price); }
   const pad = (hi - lo) * 0.06; lo -= pad; hi += pad;
   const y1 = p => P1[0] + 8 + (hi - p) / (hi - lo) * (P1[1] - P1[0] - 16);
-  g.font = '12px Geist, system-ui, sans-serif'; g.textBaseline = 'middle';
-  // ızgara ve fiyat ekseni
-  const stepRaw = (hi - lo) / 5, mag = 10 ** Math.floor(Math.log10(stepRaw)), step = [1, 2, 2.5, 5, 10].map(m => m * mag).find(s => s >= stepRaw);
-  g.strokeStyle = C.line; g.lineWidth = 1; g.fillStyle = C.mute;
-  for (let p = Math.ceil(lo / step) * step; p < hi; p += step) { const y = Math.round(y1(p)) + 0.5; g.beginPath(); g.moveTo(0, y); g.lineTo(W - aw, y); g.stroke(); g.fillText(px(p), W - aw + 6, y); }
-  // hacim
-  let vmax = 0; for (let i = i0; i < V.end; i++) vmax = Math.max(vmax, K.v[i]);
-  for (let i = i0; i < V.end; i++) { const h = K.v[i] / vmax * (P1[1] - P1[0]) * 0.18; g.fillStyle = alpha(K.c[i] >= K.o[i] ? C.buy : C.sell, 0.18); g.fillRect(xi(i) - cw * 0.35, P1[1] - h, cw * 0.7, h); }
-  // Bollinger dolgu
-  g.beginPath(); let st = false;
-  for (let i = i0; i < V.end; i++) if (ok(I.bb.up[i])) { st ? g.lineTo(xi(i), y1(I.bb.up[i])) : g.moveTo(xi(i), y1(I.bb.up[i])); st = true; }
-  for (let i = V.end - 1; i >= i0; i--) if (ok(I.bb.lo[i])) g.lineTo(xi(i), y1(I.bb.lo[i]));
-  g.fillStyle = alpha(C.mute, 0.1); g.fill();
-  const line = (arr, c, w, y, dash) => { g.beginPath(); g.strokeStyle = c; g.lineWidth = w; g.setLineDash(dash || []); let s = false; for (let i = i0; i < V.end; i++) if (ok(arr[i])) { s ? g.lineTo(xi(i), y(arr[i])) : g.moveTo(xi(i), y(arr[i])); s = true; } g.stroke(); g.setLineDash([]); };
-  line(I.ema200, C.mute, 2, y1, [6, 4]); line(I.ema50, C.ptr, 1.6, y1); line(I.ema20, alpha(C.ink, 0.75), 1.3, y1);
-  // mumlar
+  const stepRaw = (hi - lo) / Math.max(3, Math.round((P1[1] - P1[0]) / 70)), mag = 10 ** Math.floor(Math.log10(stepRaw)), step = [1, 2, 2.5, 5, 10].map(m => m * mag).find(x => x >= stepRaw);
+  g.fillStyle = C.mute;
+  for (let p = Math.ceil(lo / step) * step; p < hi; p += step) { hline(y1(p), alpha(C.line, 0.7)); g.fillStyle = C.mute; g.fillText(px(p), W - aw + 6, y1(p)); }
+  // zaman ekseni (dikey ızgara)
+  const every = Math.max(1, Math.round(V.n / Math.max(2, Math.floor((W - aw) / 110))));
+  g.textAlign = 'center';
+  for (let i = i0; i < V.end; i++) if ((i - i0) % every === Math.floor(every / 2)) { g.strokeStyle = alpha(C.line, 0.45); g.beginPath(); g.moveTo(Math.round(xi(i)) + 0.5, 0); g.lineTo(Math.round(xi(i)) + 0.5, H); g.stroke(); }
+  g.textAlign = 'left';
+  if (ind.vol) {
+    let vmax = 0; for (let i = i0; i < V.end; i++) vmax = Math.max(vmax, K.v[i]);
+    for (let i = i0; i < V.end; i++) { const h = K.v[i] / vmax * (P1[1] - P1[0]) * 0.18; g.fillStyle = alpha(K.c[i] >= K.o[i] ? C.buy : C.sell, 0.22); g.fillRect(xi(i) - cw * 0.35, P1[1] - h, cw * 0.7, h); }
+  }
+  if (ind.bb) {
+    g.beginPath(); let st = false;
+    for (let i = i0; i < V.end; i++) if (ok(I.bb.up[i])) { st ? g.lineTo(xi(i), y1(I.bb.up[i])) : g.moveTo(xi(i), y1(I.bb.up[i])); st = true; }
+    for (let i = V.end - 1; i >= i0; i--) if (ok(I.bb.lo[i])) g.lineTo(xi(i), y1(I.bb.lo[i]));
+    g.fillStyle = alpha(C.blue, 0.07); g.fill();
+    line(I.bb.up, alpha(C.blue, 0.45), 1, y1); line(I.bb.lo, alpha(C.blue, 0.45), 1, y1); line(I.bb.mid, alpha(C.blue, 0.35), 1, y1, [2, 3]);
+  }
+  if (ind.ema200) line(I.ema200, C.violet, 2, y1, [6, 4]);
+  if (ind.ema50) line(I.ema50, C.ptr, 1.6, y1);
+  if (ind.ema20) line(I.ema20, alpha(C.ink, 0.8), 1.3, y1);
   for (let i = i0; i < V.end; i++) {
     const up = K.c[i] >= K.o[i], c = up ? C.buy : C.sell, x = xi(i);
     g.strokeStyle = c; g.lineWidth = 1; g.beginPath(); g.moveTo(Math.round(x) + 0.5, y1(K.h[i])); g.lineTo(Math.round(x) + 0.5, y1(K.l[i])); g.stroke();
-    const yo = y1(K.o[i]), yc = y1(K.c[i]); g.fillStyle = c; g.fillRect(x - cw * 0.35, Math.min(yo, yc), Math.max(1, cw * 0.7), Math.max(1, Math.abs(yc - yo)));
+    const yo = y1(K.o[i]), yc = y1(K.c[i]); g.fillStyle = c; g.fillRect(x - cw * 0.36, Math.min(yo, yc), Math.max(1, cw * 0.72), Math.max(1, Math.abs(yc - yo)));
   }
-  // geriye dönük test işlemleri
-  for (const t of A.bt.trades) {
+  if (ind.trades) for (const t of A.bt.trades) {
     if (t.iIn >= i0 && t.iIn < V.end) { const x = xi(t.iIn), y = t.side > 0 ? y1(K.l[t.iIn]) + 12 : y1(K.h[t.iIn]) - 12; g.fillStyle = t.side > 0 ? C.buy : C.sell; g.beginPath(); if (t.side > 0) { g.moveTo(x, y - 6); g.lineTo(x - 6, y + 5); g.lineTo(x + 6, y + 5); } else { g.moveTo(x, y + 6); g.lineTo(x - 6, y - 5); g.lineTo(x + 6, y - 5); } g.fill(); }
     if (t.iOut >= i0 && t.iOut < V.end) { const x = xi(t.iOut), y = y1(t.exit); g.strokeStyle = t.ret > 0 ? C.buy : C.sell; g.lineWidth = 2; g.beginPath(); g.arc(x, y, 4, 0, 7); g.stroke(); }
   }
-  // pozisyon kutuları: giriş→stop kırmızı, giriş→hedefler yeşil
   if (atEnd) {
     const x0 = xi(K.c.length - 1) + cw, x1 = W - aw - 2, yc = v => Math.max(P1[0], Math.min(P1[1], y1(v)));
     const yE = yc(Pl.entry), yS = yc(Pl.stop), yT = yc(Pl.tps[2].price);
-    g.fillStyle = alpha(C.sell, 0.16); g.fillRect(x0, Math.min(yE, yS), x1 - x0, Math.abs(yS - yE));
-    g.fillStyle = alpha(C.buy, 0.14); g.fillRect(x0, Math.min(yE, yT), x1 - x0, Math.abs(yT - yE));
-    const lvl = (p, c, t, w) => { if (p < lo || p > hi) return; const y = Math.round(y1(p)) + 0.5; g.strokeStyle = c; g.lineWidth = w; g.beginPath(); g.moveTo(x0, y); g.lineTo(x1, y); g.stroke(); g.fillStyle = c; g.font = '600 11px Geist, system-ui, sans-serif'; g.fillText(t, x0 + 4, y + (p === Pl.entry ? 0 : (y > yE ? 8 : -8))); g.font = '12px Geist, system-ui, sans-serif'; };
-    lvl(Pl.stop, C.sell, 'SL', 1.5); Pl.tps.forEach((t, i) => lvl(t.price, C.buy, 'TP' + (i + 1), 1)); lvl(Pl.entry, C.ink, 'Giriş', 1.5);
+    g.fillStyle = alpha(C.sell, 0.18); g.fillRect(x0, Math.min(yE, yS), x1 - x0, Math.abs(yS - yE));
+    g.fillStyle = alpha(C.buy, 0.15); g.fillRect(x0, Math.min(yE, yT), x1 - x0, Math.abs(yT - yE));
+    const lvl = (p, c, t, w) => { if (p < lo || p > hi) return; const y = Math.round(y1(p)) + 0.5; g.strokeStyle = c; g.lineWidth = w; g.beginPath(); g.moveTo(x0, y); g.lineTo(x1, y); g.stroke(); g.fillStyle = c; g.font = '600 11px Geist, system-ui, sans-serif'; g.fillText(t, x0 + 4, y + (p === Pl.entry ? -8 : (y > yE ? 8 : -8))); g.font = '12px Geist, system-ui, sans-serif'; };
+    lvl(Pl.stop, C.sell, 'SL ' + px(Pl.stop), 1.5); Pl.tps.forEach((t, i) => lvl(t.price, C.buy, 'TP' + (i + 1) + ' ' + px(t.price), 1)); lvl(Pl.entry, C.ink, 'Giriş', 1.5);
   }
-  // son fiyat etiketi
-  const lp = S.tick[S.detail.sym]?.c ?? K.c[K.c.length - 1];
-  if (lp >= lo && lp <= hi) { const y = y1(lp); g.fillStyle = C.ptr; g.fillRect(W - aw, y - 10, aw, 20); g.fillStyle = '#fff'; g.fillText(px(lp), W - aw + 5, y); }
-  // RSI
-  const y2 = v => P2[0] + (100 - v) / 100 * (P2[1] - P2[0]);
-  g.fillStyle = alpha(C.mute, 0.08); g.fillRect(0, y2(70), W - aw, y2(30) - y2(70));
-  g.strokeStyle = C.line; g.setLineDash([3, 3]); for (const v of [30, 70]) { g.beginPath(); g.moveTo(0, y2(v)); g.lineTo(W - aw, y2(v)); g.stroke(); } g.setLineDash([]);
-  line(I.rsi, C.ink, 1.3, y2);
-  g.fillStyle = C.mute; g.fillText('RSI ' + nf(I.rsi[V.end - 1], 1), W - aw + 6, (P2[0] + P2[1]) / 2);
-  // MACD
-  let mm = 0; for (let i = i0; i < V.end; i++) mm = Math.max(mm, Math.abs(I.macd.line[i]) || 0, Math.abs(I.macd.signal[i]) || 0, Math.abs(I.macd.hist[i]) || 0);
-  const y3 = v => (P3[0] + P3[1]) / 2 - v / (mm || 1) * (P3[1] - P3[0]) / 2 * 0.92;
-  for (let i = i0; i < V.end; i++) { const h = I.macd.hist[i]; if (!ok(h)) continue; g.fillStyle = alpha(h >= 0 ? C.buy : C.sell, 0.55); g.fillRect(xi(i) - cw * 0.35, Math.min(y3(0), y3(h)), cw * 0.7, Math.abs(y3(h) - y3(0))); }
-  line(I.macd.line, C.ink, 1.2, y3); line(I.macd.signal, C.ptr, 1.2, y3);
-  g.fillStyle = C.mute; g.fillText('MACD', W - aw + 6, (P3[0] + P3[1]) / 2);
-  g.strokeStyle = C.line; for (const y of [P2[0] - 4, P3[0] - 4]) { g.beginPath(); g.moveTo(0, y); g.lineTo(W, y); g.stroke(); }
-  // imleç
-  const tip = $('#tip'); const hx = S.detail.hover;
-  let hi_ = V.end - 1;
-  if (hx !== null && hx < W - aw) { hi_ = Math.min(V.end - 1, Math.max(i0, i0 + Math.floor(hx / cw))); g.strokeStyle = alpha(C.ink, 0.35); g.beginPath(); g.moveTo(Math.round(xi(hi_)) + 0.5, 0); g.lineTo(Math.round(xi(hi_)) + 0.5, H); g.stroke(); }
-  const sc = A.scores[hi_];
-  tip.textContent = `${tdate(K.t[hi_], tf)}  A ${px(K.o[hi_])}  Y ${px(K.h[hi_])}  D ${px(K.l[hi_])}  K ${px(K.c[hi_])}${sc ? '  Puan ' + sc.score : ''}`;
+  const lp = S.tick[D.sym]?.c ?? K.c[K.c.length - 1];
+  if (lp >= lo && lp <= hi) { const y = y1(lp); hline(y, alpha(C.ptr, 0.5), [2, 3]); g.fillStyle = C.ptr; g.fillRect(W - aw, y - 10, aw, 20); g.fillStyle = '#fff'; g.fillText(px(lp), W - aw + 5, y); }
+  // alt paneller
+  subs.forEach((k, j) => {
+    const T = mainB + j * subH + 6, B = mainB + (j + 1) * subH - 4, mid = (T + B) / 2;
+    g.strokeStyle = C.line; g.beginPath(); g.moveTo(0, T - 5.5); g.lineTo(W, T - 5.5); g.stroke();
+    const lab = (t, c) => { g.fillStyle = c || C.mute; g.fillText(t, W - aw + 6, mid); };
+    const scale = (arrs, fixed) => {
+      let mn = fixed ? fixed[0] : Infinity, mx = fixed ? fixed[1] : -Infinity;
+      if (!fixed) for (const a of arrs) for (let i = i0; i < V.end; i++) if (ok(a[i])) { mn = Math.min(mn, a[i]); mx = Math.max(mx, a[i]); }
+      return v => T + (mx - v) / (mx - mn || 1) * (B - T);
+    };
+    const last = arr => arr[V.end - 1];
+    if (k === 'rsi') {
+      const y = scale(null, [0, 100]); g.fillStyle = alpha(C.violet, 0.08); g.fillRect(0, y(70), W - aw, y(30) - y(70));
+      hline(y(70), C.line, [3, 3]); hline(y(30), C.line, [3, 3]); line(I.rsi, C.violet, 1.4, y); lab('RSI ' + nf(last(I.rsi), 1));
+    } else if (k === 'macd') {
+      let mm = 0; for (let i = i0; i < V.end; i++) mm = Math.max(mm, Math.abs(I.macd.line[i]) || 0, Math.abs(I.macd.signal[i]) || 0, Math.abs(I.macd.hist[i]) || 0);
+      const y = v => mid - v / (mm || 1) * (B - T) / 2 * 0.95;
+      for (let i = i0; i < V.end; i++) { const h = I.macd.hist[i]; if (!ok(h)) continue; g.fillStyle = alpha(h >= 0 ? C.buy : C.sell, 0.6); g.fillRect(xi(i) - cw * 0.35, Math.min(y(0), y(h)), cw * 0.7, Math.abs(y(h) - y(0))); }
+      line(I.macd.line, C.blue, 1.3, y); line(I.macd.signal, C.ptr, 1.3, y); lab('MACD');
+    } else if (k === 'srsi') {
+      const y = scale(null, [0, 100]); hline(y(80), C.line, [3, 3]); hline(y(20), C.line, [3, 3]);
+      line(I.srsi.k, C.blue, 1.3, y); line(I.srsi.d, C.ptr, 1.3, y); lab('Stoch ' + nf(last(I.srsi.k), 0));
+    } else if (k === 'adx') {
+      const y = scale([I.adx.adx, I.adx.pdi, I.adx.mdi]); hline(y(25), C.line, [3, 3]);
+      line(I.adx.pdi, alpha(C.buy, 0.9), 1.2, y); line(I.adx.mdi, alpha(C.sell, 0.9), 1.2, y); line(I.adx.adx, C.ink, 1.8, y); lab('ADX ' + nf(last(I.adx.adx), 0));
+    } else if (k === 'obv') {
+      const y = scale([I.obv, I.obvEma]); line(I.obv, C.blue, 1.3, y); line(I.obvEma, C.ptr, 1.2, y); lab('OBV');
+    }
+  });
+  // imleç ve bilgi satırı
+  const hx = D.hover; let h = V.end - 1;
+  if (hx !== null && hx !== undefined && hx < W - aw) {
+    h = Math.min(V.end - 1, Math.max(i0, i0 + Math.floor(hx / cw)));
+    g.strokeStyle = alpha(C.ink, 0.4); g.setLineDash([3, 3]); g.beginPath(); g.moveTo(Math.round(xi(h)) + 0.5, 0); g.lineTo(Math.round(xi(h)) + 0.5, H); g.stroke(); g.setLineDash([]);
+    g.fillStyle = C.ink; g.textAlign = 'center'; const tl = tdate(K.t[h], tf); const tw = g.measureText(tl).width + 12;
+    g.fillStyle = alpha(C.line, 1); g.fillRect(Math.min(W - aw - tw, Math.max(0, xi(h) - tw / 2)), H - 18, tw, 18); g.fillStyle = C.ink; g.fillText(tl, Math.min(W - aw - tw / 2, Math.max(tw / 2, xi(h))), H - 9); g.textAlign = 'left';
+  }
+  const sc = A.scores[h], chg = (K.c[h] / K.o[h] - 1) * 100;
+  if (tip) tip.innerHTML = `<b>${esc(tdate(K.t[h], tf))}</b> A <span class="num">${px(K.o[h])}</span> Y <span class="num">${px(K.h[h])}</span> D <span class="num">${px(K.l[h])}</span> K <span class="num ${chg >= 0 ? 'up' : 'dn'}">${px(K.c[h])} (${pct(chg)})</span>${sc ? ` · Puan <b class="${sc.score >= 30 ? 'up' : sc.score <= -30 ? 'dn' : ''}">${sc.score > 0 ? '+' : ''}${sc.score}</b>` : ''}${ok(I.rsi[h]) ? ` · RSI ${nf(I.rsi[h], 0)}` : ''}`;
 }
+
+/* ---------- tam ekran grafik ---------- */
+const fsEl = document.createElement('div');
+fsEl.id = 'fs'; fsEl.className = 'fs'; fsEl.hidden = true; fsEl.setAttribute('role', 'dialog'); fsEl.setAttribute('aria-modal', 'true'); fsEl.setAttribute('aria-label', 'Tam ekran grafik');
+document.body.appendChild(fsEl);
+async function openFs(sym, tf) {
+  S.fs = { sym, tf, A: null, view: null, hover: null };
+  fsEl.hidden = false; document.documentElement.classList.add('modal');
+  renderFs();
+  try {
+    const [rows, hrows] = await Promise.all([klines(sym, tf, LIM), klines(sym, HTF[tf], HLIM)]);
+    if (!S.fs || S.fs.sym !== sym || S.fs.tf !== tf) return;
+    const A = analyzeRows(rows, hrows, tf, { funding: S.fund[sym]?.rate });
+    const n0 = Math.min(wide() ? 180 : 90, A.k.c.length);
+    Object.assign(S.fs, { A, view: { n: n0, n0, end: A.k.c.length } });
+    renderFs();
+  } catch (e) { const b = $('#fsChart'); if (b) b.innerHTML = `<p class="err" style="padding:16px">Grafik yüklenemedi: ${esc(e.message)}</p>`; }
+}
+function closeFs() { S.fs = null; fsEl.hidden = true; fsEl.innerHTML = ''; document.documentElement.classList.remove('modal'); }
+function renderFs() {
+  const F = S.fs; if (!F) return;
+  const A = F.A, t = S.tick[F.sym], L = A?.label;
+  fsEl.innerHTML = `
+  <div class="fsbar">
+    <div class="fst"><b>${esc(base(F.sym))}</b><span class="sub">/USDT</span><span class="num" data-live="${esc(F.sym)}" data-k="px">${px(t?.c ?? A?.k.c.at(-1))}</span>
+      ${L ? `<span class="pill p-${L.key}">${L.text} <span class="num">${A.last.score > 0 ? '+' : ''}${A.last.score}</span></span>` : ''}</div>
+    <div class="chips" role="group" aria-label="Zaman dilimi">${TFS.map(([v, x]) => `<button class="chip" data-ftf="${v}" aria-pressed="${v === F.tf}">${x}</button>`).join('')}</div>
+    <span class="grow"></span>
+    <button class="ib" data-zoom="-1" aria-label="Uzaklaş">−</button><button class="ib" data-zoom="1" aria-label="Yakınlaş">+</button><button class="ib" data-zoom="0" aria-label="Son mumlara dön">⟲</button>
+    <button class="ib" data-fsclose aria-label="Kapat"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+  </div>
+  <div class="fsind" role="group" aria-label="Göstergeler">${IND.map(([k, n]) => `<button class="chip sm" data-ind="${k}" aria-pressed="${!!S.fsInd[k]}"><i class="sw sw-${k}"></i>${n}</button>`).join('')}</div>
+  <div class="fstip" id="ftip">${A ? '' : 'Yükleniyor…'}</div>
+  <div class="fschart" id="fsChart"><canvas id="fcv"></canvas></div>
+  <div class="fsfoot small">Sürükle: kaydır · iki parmak / tekerlek: yakınlaştır · dokun: mum bilgisi${A?.plan ? ` · Plan: giriş ${px(A.plan.entry)}, SL ${px(A.plan.stop)}, TP ${A.plan.tps.map(x => px(x.price)).join(' / ')}` : ''}</div>`;
+  if (!A) return;
+  bindChart($('#fcv'), () => S.fs, drawFs, null);
+  roMeter.observe($('#fsChart'));
+  requestAnimationFrame(drawFs);
+}
+document.addEventListener('click', e => {
+  if (e.target.closest('[data-fsclose]')) closeFs();
+  const ft = e.target.closest('[data-ftf]'); if (ft && S.fs) openFs(S.fs.sym, ft.dataset.ftf);
+  const ib = e.target.closest('[data-ind]');
+  if (ib && S.fs) { const k = ib.dataset.ind; S.fsInd[k] = S.fsInd[k] ? 0 : 1; store.set('fsInd', S.fsInd); ib.setAttribute('aria-pressed', String(!!S.fsInd[k])); drawFs(); }
+  const of = e.target.closest('[data-fsopen]'); if (of) { e.preventDefault(); e.stopPropagation(); const [sym, tf] = of.dataset.fsopen.split('|'); openFs(sym, tf); }
+}, true);
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && S.fs) closeFs(); });
 
 function drawEq() {
   const s = $('#eqSvg'); if (!s || !S.detail) return;
@@ -589,7 +706,7 @@ function renderMarket() {
     <thead><tr><th>Coin</th><th class="r">Fiyat</th><th class="r">24s</th><th class="r hide-s">24s aralık</th><th class="r hide-s">Hacim</th><th class="r">Fonlama</th></tr></thead><tbody>
     ${S.set.watch.map(s => { const t = S.tick[s] || {}, fu = S.fund[s]; return `<tr><td><b>${esc(base(s))}</b></td><td class="r num">${px(t.c)}</td><td class="r num ${t.chg >= 0 ? 'up' : 'dn'}">${pct(t.chg)}</td><td class="r num hide-s">${px(t.lo)} – ${px(t.hi)}</td><td class="r num hide-s">${big(t.qv)}</td><td class="r num ${fu ? (fu.rate > 0.0005 ? 'dn' : fu.rate < -0.0003 ? 'up' : '') : ''}">${fu ? nf(fu.rate * 100, 4) + '%' : '–'}</td></tr>`; }).join('')}
     </tbody></table></div>
-    <p class="note">Fonlama oranı pozitifse long pozisyonlar short'lara ödeme yapar. %0,05'in üzeri kalabalık long (düşüş riski), negatif değerler kalabalık short (sert yükseliş riski) demektir. ${fr.length ? '' : 'Vadeli verisi bu bölgeden alınamadı.'}</p></div>`;
+    <p class="note">Fonlama oranı (Gate.io vadeli, 8 saatlik) pozitifse long pozisyonlar short'lara ödeme yapar. %0,05'in üzeri kalabalık long (düşüş riski), negatif değerler kalabalık short (sert yükseliş riski) demektir. ${fr.length ? '' : 'Vadeli verisi bu bölgeden alınamadı.'}</p></div>`;
   const b = $('#fngBox'); if (b) { roMeter.observe(b); drawFng(); }
 }
 function drawFng() {
@@ -656,11 +773,11 @@ function oppCard(o) {
     <div class="ctop"><span class="sym">${esc(base(sym))}</span><span class="side-b ${long ? 'long' : 'short'}">${long ? 'LONG' : 'SHORT'}</span>
       <span class="pill p-${L.key}">${L.text} <span class="num">${A.last.score > 0 ? '+' : ''}${A.last.score}</span></span><span class="sub">${TFNAME[tf]}</span>
       <span style="margin-left:auto" class="num ${moved >= 0 ? 'up' : 'dn'}" title="Girişten bu yana">${px(now)} (${pct(moved, 2)})</span></div>
-    <div class="ladder fig"><svg data-ladder="${esc(sym)}|${tf}" role="img" aria-label="${esc(base(sym))} giriş, stop ve hedef seviyeleri"></svg></div>
+    <div class="ladder fig" data-fsopen="${esc(sym)}|${tf}" title="Grafiği tam ekran aç"><svg data-ladder="${esc(sym)}|${tf}" role="img" aria-label="${esc(base(sym))} giriş, stop ve hedef seviyeleri"></svg></div>
     <div class="lv">${lv.map(([n, v, d, c]) => `<div><span>${n}</span><b class="num">${px(v)}</b>${d === null ? `<i class="sub">${nf(P.distPct, 2)}% risk</i>` : `<i class="num ${c}">${pct(d)}</i>`}</div>`).join('')}</div>
     ${hitSl ? '<div class="warnline">Fiyat stop seviyesini geçmiş: bu sinyal geçersiz.</div>' : hitTp ? '<div class="warnline">Fiyat TP1\'e ulaşmış: geç giriş riski/ödülü bozar.</div>' : Math.abs(moved) > P.distPct * 0.5 ? '<div class="warnline">Fiyat girişten uzaklaşmış; bu fiyattan girersen risk/ödül değişir.</div>' : ''}
     <div class="cfoot"><span>Sinyal ${age.bars <= 0 ? 'son mumda' : age.bars + ' mum önce'} (${tdate(age.t, tf)}) · Miktar <b class="num">${nf(P.qty, P.qty >= 100 ? 1 : 5)}</b> · Risk <b class="num">${nf(P.riskAmt, 2)} USDT</b> · Geçmiş test: %${nf(bt.winRate, 0)} kazanç, kâr faktörü ${bt.profitFactor === Infinity ? '∞' : nf(bt.profitFactor, 2)}</span>
-      <span class="grow"></span><button class="btn" data-copy="${esc(sym)}|${tf}">Kopyala</button><button class="btn" data-open="${esc(sym)}|${tf}">Grafik</button></div>
+      <span class="grow"></span><button class="btn" data-copy="${esc(sym)}|${tf}">Kopyala</button><button class="btn" data-open="${esc(sym)}|${tf}">Analiz</button><button class="btn pri" data-fsopen="${esc(sym)}|${tf}">Grafik</button></div>
   </article>`;
 }
 function drawLadder(s) {
@@ -707,30 +824,43 @@ function coinsIn(title) {
   }
   return out;
 }
+const FEEDS = [
+  ['https://koinbulteni.com/feed', 'Koin Bülteni', 'tr'], ['https://www.coinkolik.com/feed/', 'Coinkolik', 'tr'], ['https://uzmancoin.com/feed/', 'UzmanCoin', 'tr'],
+  ['https://tr.investing.com/rss/news_301.rss', 'Investing TR', 'tr'], ['https://www.bitcoinhaber.net/feed', 'Bitcoin Haber', 'tr'], ['https://kriptoparahaber.com/feed/', 'Kripto Para Haber', 'tr'],
+  ['https://cointelegraph.com/rss', 'Cointelegraph', 'en'], ['https://decrypt.co/feed', 'Decrypt', 'en'], ['https://www.theblock.co/rss.xml', 'The Block', 'en'],
+  ['https://cryptoslate.com/feed/', 'CryptoSlate', 'en'], ['https://www.coindesk.com/arc/outboundfeeds/rss/', 'CoinDesk', 'en']
+];
+S.newsLang = store.get('newsLang', 'all'); S.newsOk = 0;
+const plain = h => { try { return (new DOMParser().parseFromString(String(h || ''), 'text/html').documentElement.textContent || '').replace(/\s+/g, ' ').trim(); } catch { return String(h || ''); } };
 async function loadNews(force) {
   if (!force && Date.now() - S.newsAt < 4 * 60e3) return;
   if (S.mode === 'demo') { S.newsErr = 'Önizleme modunda haber gösterilmez; uygulamayı kendi tarayıcında açınca canlı haberler gelir.'; renderNews(); return; }
   S.newsAt = Date.now();
-  const items = [];
-  const src = [
-    getJSON('https://api.rss2json.com/v1/api.json?rss_url=' + encodeURIComponent('https://tr.cointelegraph.com/rss')).then(j => {
-      for (const x of j.items || []) items.push({ title: x.title, url: x.link, t: Date.parse((x.pubDate || '').replace(' ', 'T') + 'Z'), src: 'Cointelegraph TR', lang: 'tr' });
-    }),
-    getJSON('https://min-api.cryptocompare.com/data/v2/news/?lang=EN').then(j => {
-      for (const x of (j.Data || []).slice(0, 30)) items.push({ title: x.title, url: x.url, t: x.published_on * 1000, src: x.source_info?.name || x.source || 'CryptoCompare', lang: 'en' });
-    })
-  ];
-  const r = await Promise.allSettled(src);
+  const items = []; let okN = 0;
+  await pool(FEEDS.slice(), 3, async ([url, name, lang]) => {
+    try {
+      const j = await getJSON('https://api.rss2json.com/v1/api.json?rss_url=' + encodeURIComponent(url), 15000);
+      if (j.status !== 'ok') throw new Error(j.message || 'hata');
+      okN++;
+      for (const x of j.items || []) {
+        let t = Date.parse((x.pubDate || '').replace(' ', 'T') + 'Z');
+        if (!ok(t)) continue; if (t > Date.now()) t = Date.now();
+        items.push({ title: plain(x.title), url: x.link, t, src: name, lang });
+      }
+    } catch { }
+    if (items.length && !S.news.length) { S.news = items.slice().sort((a, b) => b.t - a.t); renderNews(); }
+  });
+  S.newsOk = okN;
   if (items.length) {
     const seen = new Set();
-    S.news = items.filter(x => x.title && ok(x.t) && !seen.has(x.title) && seen.add(x.title)).sort((a, b) => b.t - a.t).slice(0, 40);
-    S.newsErr = r.some(x => x.status === 'rejected') ? 'Bazı haber kaynaklarına ulaşılamadı.' : '';
-  } else S.newsErr = 'Haber kaynaklarına şu an ulaşılamıyor.';
+    S.news = items.filter(x => x.title && !seen.has(x.title.toLowerCase()) && seen.add(x.title.toLowerCase())).sort((a, b) => b.t - a.t).slice(0, 90);
+    S.newsErr = okN < FEEDS.length ? `${FEEDS.length} kaynaktan ${okN} tanesine ulaşıldı.` : '';
+  } else S.newsErr = 'Haber kaynaklarına şu an ulaşılamıyor. Biraz sonra yenilenecek.';
   renderNews();
 }
 function newsHtml(limit) {
   const sig = sym => { const r = S.res[sym]; return r?.A?.label ? r.A.label.side : 0; };
-  const list = S.news.slice(0, limit);
+  const list = S.news.filter(n => S.newsLang === 'all' || n.lang === S.newsLang).slice(0, limit);
   return `${S.newsErr ? `<p class="small">${esc(S.newsErr)}</p>` : ''}${list.length ? `<div class="news">${list.map(n => {
     const cs = coinsIn(n.title);
     return `<a class="item" href="${esc(safeUrl(n.url))}" target="_blank" rel="noopener noreferrer"><div class="nt">${esc(n.title)}</div>
@@ -740,9 +870,17 @@ function newsHtml(limit) {
 function renderNews() {
   const side = $('#newsSide');
   if (side) side.innerHTML = `<div class="panel"><div class="bar" style="margin-bottom:4px"><h2 style="margin:0">Son haberler</h2><span class="grow"></span><a class="small" href="#haberler">Tümü</a></div>${newsHtml(15)}</div>`;
-  if (S.view === 'news') $('#vNews').innerHTML = `<div class="ohead"><h2>Son haberler</h2><span class="sub">Türkçe ve İngilizce kaynaklar, her 5 dakikada yenilenir. Etiket rengi o coinin güncel sinyalidir (yeşil al, kırmızı sat).</span></div>
-    <div class="panel">${newsHtml(40)}</div><p class="note">Kaynaklar: Cointelegraph Türkçe, CryptoCompare. Haberler sinyal puanına dahil edilmez; manşetler fiyatı genelde çok hızlı fiyatlar, haberi teyit etmeden işlem yapma.</p>`;
+  const langs = [['all', 'Tümü'], ['tr', 'Türkçe'], ['en', 'İngilizce']].map(([v, t]) => `<button class="chip" data-nlang="${v}" aria-pressed="${S.newsLang === v}">${t}</button>`).join('');
+  if (side) side.querySelector('.bar').insertAdjacentHTML('afterend', `<div class="chips" style="margin:6px 0 2px">${langs}</div>`);
+  if (S.view === 'news') $('#vNews').innerHTML = `<div class="ohead"><h2>Son haberler</h2><span class="sub">${FEEDS.length} kaynak, 5 dakikada bir yenilenir. Etiket rengi o coinin güncel sinyalidir (yeşil al, kırmızı sat).</span></div>
+    <div class="bar"><div class="chips" role="group" aria-label="Dil">${langs}</div><span class="grow"></span><button class="btn" data-nrefresh>Yenile</button></div>
+    <div class="panel">${newsHtml(90)}</div><p class="note">Kaynaklar: ${FEEDS.map(f => f[1]).join(', ')}. Haberler sinyal puanına dahil edilmez; manşetler fiyata çok hızlı yansır, haberi teyit etmeden işlem yapma.</p>`;
 }
+
+document.addEventListener('click', e => {
+  const l = e.target.closest('[data-nlang]'); if (l) { S.newsLang = l.dataset.nlang; store.set('newsLang', S.newsLang); renderNews(); }
+  if (e.target.closest('[data-nrefresh]')) loadNews(true);
+});
 
 /* ---------- ayarlar ---------- */
 function renderSettings() {
