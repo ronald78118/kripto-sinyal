@@ -154,6 +154,7 @@ async function scan(force) {
   $('#scanNote').textContent = (errs.length ? `Alınamayan: ${errs.join(', ')}. ` : '') + `Sinyaller ${TFNAME[tf]} grafikte kapanmış mumlara göre hesaplanır; açık mum sinyali değiştirmez.`;
   status(); renderList();
   if (S.view === 'market') renderMarket();
+  oppScan();
   if (S.sel && (S.view === 'coin' || wide())) loadDetail(S.sel, true);
 }
 
@@ -204,14 +205,16 @@ function livePaint() {
 const ICONS = {
   list: '<path d="M4 7h10M4 12h16M4 17h7"/><circle cx="18" cy="7" r="2"/>',
   coin: '<path d="M4 19V5"/><path d="M4 19h16"/><path d="M8 15l4-5 3 3 5-6"/>',
+  opp: '<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="4"/><circle cx="12" cy="12" r=".8" fill="currentColor"/>',
+  news: '<rect x="4" y="5" width="16" height="14" rx="2"/><path d="M8 9h8M8 12h8M8 15h5"/>',
   market: '<circle cx="12" cy="13" r="8"/><path d="M12 13l4-4"/><path d="M12 3v2"/>',
   settings: '<circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 0 0-.1-1.2l2-1.6-2-3.4-2.4 1a7 7 0 0 0-2-1.2L14 3h-4l-.5 2.6a7 7 0 0 0-2 1.2l-2.4-1-2 3.4 2 1.6a7 7 0 0 0 0 2.4l-2 1.6 2 3.4 2.4-1a7 7 0 0 0 2 1.2L10 21h4l.5-2.6a7 7 0 0 0 2-1.2l2.4 1 2-3.4-2-1.6c.1-.4.1-.8.1-1.2z"/>'
 };
-const TABS = [['sinyaller', 'list', 'Sinyaller'], ['coin', 'coin', 'Grafik'], ['piyasa', 'market', 'Piyasa'], ['ayarlar', 'settings', 'Ayarlar']];
-function tabsHtml() {
-  return TABS.map(([h, ic, t]) => `<button class="tab" data-go="${h}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[ic]}</svg>${t}</button>`).join('');
+const TABS = [['sinyaller', 'list', 'Sinyaller'], ['firsatlar', 'opp', 'Fırsatlar'], ['coin', 'coin', 'Grafik'], ['haberler', 'news', 'Haberler'], ['piyasa', 'market', 'Piyasa'], ['ayarlar', 'settings', 'Ayarlar']];
+function tabsHtml(bottom) {
+  return TABS.filter(t => !(bottom && t[0] === 'ayarlar')).map(([h, ic, t]) => `<button class="tab" data-go="${h}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[ic]}</svg>${t}</button>`).join('');
 }
-$('#tabsTop').innerHTML = tabsHtml(); $('#tabsBottom').innerHTML = tabsHtml();
+$('#tabsTop').innerHTML = tabsHtml(false); $('#tabsBottom').innerHTML = tabsHtml(true);
 const wide = () => matchMedia('(min-width:900px)').matches;
 
 function route() {
@@ -220,6 +223,8 @@ function route() {
   if (h.startsWith('coin-')) { view = 'coin'; const s = h.slice(5).toUpperCase(); if (s !== S.sel) { S.sel = s; loadDetail(s); } }
   else if (h === 'coin') { view = 'coin'; if (!S.sel) S.sel = S.set.watch[0]; loadDetail(S.sel); }
   else if (h === 'piyasa') view = 'market';
+  else if (h === 'firsatlar') view = 'opp';
+  else if (h === 'haberler') view = 'news';
   else if (h === 'ayarlar') view = 'settings';
   S.view = view;
   $('#split').style.display = view === 'list' || view === 'coin' ? '' : 'none';
@@ -227,10 +232,14 @@ function route() {
   $('#vDetail').classList.toggle('on', view === 'coin');
   $('#vMarket').classList.toggle('on', view === 'market');
   $('#vSettings').classList.toggle('on', view === 'settings');
-  const cur = view === 'list' ? 'sinyaller' : view === 'coin' ? (wide() ? 'sinyaller' : 'coin') : view === 'market' ? 'piyasa' : 'ayarlar';
+  $('#vOpp').classList.toggle('on', view === 'opp');
+  $('#vNews').classList.toggle('on', view === 'news');
+  const cur = { list: 'sinyaller', coin: wide() ? 'sinyaller' : 'coin', market: 'piyasa', settings: 'ayarlar', opp: 'firsatlar', news: 'haberler' }[view];
   for (const b of document.querySelectorAll('.tab')) b.toggleAttribute('aria-current', b.dataset.go === cur), b.dataset.go === cur && b.setAttribute('aria-current', 'page');
   if (view === 'market') renderMarket();
   if (view === 'settings') renderSettings();
+  if (view === 'opp') { renderOpp(); oppScan(); }
+  if (view === 'news') { renderNews(); loadNews(); }
   if (view === 'list' && wide() && !S.sel && S.set.watch.length) { S.sel = S.set.watch[0]; loadDetail(S.sel); }
   if (view === 'coin' || view === 'list') requestAnimationFrame(drawAll);
   if (!wide()) window.scrollTo(0, 0);
@@ -244,7 +253,7 @@ document.addEventListener('click', e => {
 function status() {
   const d = $('#dot'), t = $('#stTxt');
   d.className = 'dot ' + (S.mode === 'live' ? 'live' : S.mode === 'demo' ? 'demo' : '');
-  t.textContent = S.mode === 'live' ? (S.lastScan ? 'Canlı · ' + ago(S.lastScan) : 'Canlı') : S.mode === 'demo' ? 'Önizleme verisi' : 'Bağlanıyor…';
+  t.innerHTML = S.mode === 'live' ? (S.lastScan ? 'Canlı<span class="ago"> · ' + ago(S.lastScan) + '</span>' : 'Canlı') : S.mode === 'demo' ? 'Önizleme' : 'Bağlanıyor…';
   $('#banner').innerHTML = S.mode === 'demo' ? `<div class="banner"><b>Önizleme modu.</b> Bu ortam borsaya bağlanamıyor; fiyatlar ve sinyaller <b>rastgele üretilmiş örnek veridir</b>, gerçek piyasayı göstermez. Uygulamayı kendi tarayıcında açtığında canlı Binance verisi kullanılır. <button class="btn" data-retry style="min-height:36px;margin-left:6px">Tekrar dene</button></div>` : '';
 }
 document.addEventListener('click', e => { if (e.target.closest('[data-retry]')) { S.mode = 'connecting'; scan(true).then(connectWS); } });
@@ -254,6 +263,12 @@ function tfChips(cur, attr) { return TFS.map(([v, t]) => `<button class="chip" $
 function miniScale(score) {
   const p = (score + 100) / 2;
   return `<div class="mini" aria-hidden="true"><div class="trk"></div>${[20, 35, 65, 80].map(x => `<i class="tick" style="left:${x}%"></i>`).join('')}<i class="ptr" style="left:${p}%"></i></div>`;
+}
+function spark(arr, side) {
+  const mn = Math.min(...arr), mx = Math.max(...arr), W = 84, H = 30;
+  const pts = arr.map((v, i) => `${(i / (arr.length - 1) * W).toFixed(1)},${(2 + (mx - v) / (mx - mn || 1) * (H - 4)).toFixed(1)}`).join(' ');
+  const c = arr[arr.length - 1] >= arr[0] ? 'var(--buy)' : 'var(--sell)';
+  return `<svg class="spark" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true"><polyline points="${pts}" fill="none" stroke="${c}" stroke-width="1.6" vector-effect="non-scaling-stroke" stroke-linejoin="round"/></svg>`;
 }
 function renderList() {
   $('#tfChips').innerHTML = tfChips(S.set.tf, 'data-tf');
@@ -266,11 +281,12 @@ function renderList() {
   if (!S.set.watch.length) { $('#list').innerHTML = '<div class="panel empty">Takip listen boş. Ayarlar sekmesinden coin ekle.</div>'; return; }
   $('#list').innerHTML = items.map(({ s, r }) => {
     if (!r) return `<div class="skel" aria-label="${esc(base(s))} yükleniyor"></div>`;
-    if (r.err) return `<div class="row"><span class="sym">${esc(base(s))}</span><span class="err">Veri alınamadı (${esc(r.err)})</span><span></span></div>`;
+    if (r.err) return `<div class="row"><span class="sym">${esc(base(s))}</span><span></span><span class="err" style="grid-column:span 2">Veri alınamadı (${esc(r.err)})</span></div>`;
     const A = r.A, L = A.label, t = S.tick[s], price = t?.c ?? r.close, chg = t?.chg ?? r.chg;
     return `<button class="row${S.sel === s && wide() ? ' sel' : ''}" data-coin="${esc(s)}">
       <span><span class="sym">${esc(base(s))}</span> <span class="small">/USDT</span><br><span class="px num" data-live="${esc(s)}" data-k="px">${px(price)}</span></span>
-      <span class="num ${chg >= 0 ? 'up' : 'dn'}" data-live="${esc(s)}" data-k="chg">${pct(chg)}</span>
+      ${spark(A.k.c.slice(-48), L.side)}
+      <span class="num chg ${chg >= 0 ? 'up' : 'dn'}" data-live="${esc(s)}" data-k="chg">${pct(chg)}</span>
       <span class="pill p-${L.key}">${L.text} <span class="num">${A.last.score > 0 ? '+' : ''}${A.last.score}</span></span>
       <span class="scale">${miniScale(A.last.score)}</span></button>`;
   }).join('');
@@ -410,7 +426,7 @@ function btHtml(b, A) {
 }
 
 /* ---------- çizimler ---------- */
-function drawAll() { drawMeter(); drawChart(); drawEq(); drawFng(); }
+function drawAll() { drawMeter(); drawChart(); drawEq(); drawFng(); for (const s of document.querySelectorAll('svg[data-ladder]')) drawLadder(s); }
 const roMeter = new ResizeObserver(() => drawAll());
 function drawMeter() {
   const s = $('#meterSvg'); if (!s || !S.detail) return;
@@ -464,13 +480,16 @@ function drawChart() {
   const W = cv.clientWidth, H = cv.clientHeight; if (!W) return;
   const dpr = devicePixelRatio || 1; cv.width = W * dpr; cv.height = H * dpr;
   const g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
-  const { A, view: V, tf } = S.detail, I = A.I, K = A.k, aw = axisW(W), cw = (W - aw) / V.n, i0 = V.end - V.n;
+  const { A, view: V, tf } = S.detail, I = A.I, K = A.k, aw = axisW(W), i0 = V.end - V.n;
+  const Pl = A.plan, atEnd = !!Pl && V.end === K.c.length, padN = atEnd ? Math.max(6, Math.round(V.n * 0.22)) : 0;
+  const cw = (W - aw) / (V.n + padN);
   const C = { buy: col('buy'), sell: col('sell'), ink: col('ink'), mute: col('mute'), line: col('line'), ptr: col('ptr'), panel: col('panel') };
   const P1 = [0, H * 0.6], P2 = [H * 0.63, H * 0.8], P3 = [H * 0.83, H];
   const xi = i => (i - i0 + 0.5) * cw;
   // ana panel ölçeği
   let lo = Infinity, hi = -Infinity;
   for (let i = i0; i < V.end; i++) { lo = Math.min(lo, K.l[i], ok(I.bb.lo[i]) ? I.bb.lo[i] : Infinity); hi = Math.max(hi, K.h[i], ok(I.bb.up[i]) ? I.bb.up[i] : -Infinity); }
+  if (atEnd) { lo = Math.min(lo, Pl.stop, Pl.tps[1].price); hi = Math.max(hi, Pl.stop, Pl.tps[1].price); }
   const pad = (hi - lo) * 0.06; lo -= pad; hi += pad;
   const y1 = p => P1[0] + 8 + (hi - p) / (hi - lo) * (P1[1] - P1[0] - 16);
   g.font = '12px Geist, system-ui, sans-serif'; g.textBaseline = 'middle';
@@ -499,11 +518,14 @@ function drawChart() {
     if (t.iIn >= i0 && t.iIn < V.end) { const x = xi(t.iIn), y = t.side > 0 ? y1(K.l[t.iIn]) + 12 : y1(K.h[t.iIn]) - 12; g.fillStyle = t.side > 0 ? C.buy : C.sell; g.beginPath(); if (t.side > 0) { g.moveTo(x, y - 6); g.lineTo(x - 6, y + 5); g.lineTo(x + 6, y + 5); } else { g.moveTo(x, y + 6); g.lineTo(x - 6, y - 5); g.lineTo(x + 6, y - 5); } g.fill(); }
     if (t.iOut >= i0 && t.iOut < V.end) { const x = xi(t.iOut), y = y1(t.exit); g.strokeStyle = t.ret > 0 ? C.buy : C.sell; g.lineWidth = 2; g.beginPath(); g.arc(x, y, 4, 0, 7); g.stroke(); }
   }
-  // plan çizgileri
-  const P = A.plan;
-  if (P && V.end === K.c.length) {
-    const lvl = (p, c, t) => { if (p < lo || p > hi) return; const y = Math.round(y1(p)) + 0.5; g.strokeStyle = c; g.setLineDash([4, 4]); g.lineWidth = 1; g.beginPath(); g.moveTo(W - aw - Math.min(160, (W - aw) * 0.35), y); g.lineTo(W - aw, y); g.stroke(); g.setLineDash([]); g.fillStyle = c; g.textAlign = 'right'; g.fillText(t, W - aw - 4, y - 8); g.textAlign = 'left'; };
-    lvl(P.stop, C.sell, 'Stop'); P.tps.forEach((t, i) => lvl(t.price, C.buy, 'H' + (i + 1)));
+  // pozisyon kutuları: giriş→stop kırmızı, giriş→hedefler yeşil
+  if (atEnd) {
+    const x0 = xi(K.c.length - 1) + cw, x1 = W - aw - 2, yc = v => Math.max(P1[0], Math.min(P1[1], y1(v)));
+    const yE = yc(Pl.entry), yS = yc(Pl.stop), yT = yc(Pl.tps[2].price);
+    g.fillStyle = alpha(C.sell, 0.16); g.fillRect(x0, Math.min(yE, yS), x1 - x0, Math.abs(yS - yE));
+    g.fillStyle = alpha(C.buy, 0.14); g.fillRect(x0, Math.min(yE, yT), x1 - x0, Math.abs(yT - yE));
+    const lvl = (p, c, t, w) => { if (p < lo || p > hi) return; const y = Math.round(y1(p)) + 0.5; g.strokeStyle = c; g.lineWidth = w; g.beginPath(); g.moveTo(x0, y); g.lineTo(x1, y); g.stroke(); g.fillStyle = c; g.font = '600 11px Geist, system-ui, sans-serif'; g.fillText(t, x0 + 4, y + (p === Pl.entry ? 0 : (y > yE ? 8 : -8))); g.font = '12px Geist, system-ui, sans-serif'; };
+    lvl(Pl.stop, C.sell, 'SL', 1.5); Pl.tps.forEach((t, i) => lvl(t.price, C.buy, 'TP' + (i + 1), 1)); lvl(Pl.entry, C.ink, 'Giriş', 1.5);
   }
   // son fiyat etiketi
   const lp = S.tick[S.detail.sym]?.c ?? K.c[K.c.length - 1];
@@ -584,6 +606,144 @@ function drawFng() {
      <text x="${cx}" y="${cy + 22}" text-anchor="middle" font-size="15" fill="var(--mute)">${esc(S.fng.cls)}</text>`;
 }
 
+/* ---------- fırsatlar ---------- */
+S.opp = {}; S.oppTf = store.get('oppTf', 'all'); S.oppAll = store.get('oppAll', false); S.oppBusy = false; S.oppAt = 0;
+const OPP_TFS = { all: ['15m', '1h', '4h'], '15m': ['15m'], '1h': ['1h'], '4h': ['4h'], '1d': ['1d'] };
+async function oppScan() {
+  if (S.oppBusy || S.mode === 'connecting') return;
+  S.oppBusy = true; if (S.view === 'opp') renderOpp();
+  const jobs = []; for (const sym of S.set.watch) for (const tf of OPP_TFS[S.oppTf]) jobs.push([sym, tf]);
+  await pool(jobs, 4, async ([sym, tf]) => {
+    try {
+      const r = S.res[sym];
+      const A = r && r.tf === tf && r.A && Date.now() - r.at < 60e3 ? r.A
+        : analyzeRows(await klines(sym, tf, LIM), await klines(sym, HTF[tf], HLIM), tf, { funding: S.fund[sym]?.rate });
+      S.opp[sym + '|' + tf] = { sym, tf, A };
+      if (A !== r?.A) checkAlert(sym, A);
+    } catch { }
+  });
+  S.oppBusy = false; S.oppAt = Date.now();
+  if (S.view === 'opp') renderOpp();
+}
+// sinyal kaç mumdur aynı yönde (eşiği ilk geçtiği mum)
+function signalAge(A) {
+  const side = A.label.side; let i = A.scores.length - 1, n = 0;
+  while (i > 0 && A.scores[i] && Math.sign(A.scores[i].score) === side && Math.abs(A.scores[i].score) >= E.TH.normal) { i--; n++; }
+  return { bars: n - 1, t: A.k.t[i + 1] };
+}
+function renderOpp() {
+  const want = S.oppAll ? ['sbuy', 'ssell', 'buy', 'sell'] : ['sbuy', 'ssell'];
+  const tfs = OPP_TFS[S.oppTf];
+  const list = Object.values(S.opp).filter(o => tfs.includes(o.tf) && S.set.watch.includes(o.sym) && o.A.label && want.includes(o.A.label.key) && o.A.plan)
+    .sort((a, b) => Math.abs(b.A.last.score) - Math.abs(a.A.last.score));
+  const nL = list.filter(o => o.A.label.side > 0).length, nS = list.length - nL;
+  const chips = [['all', 'Tümü'], ['15m', '15dk'], ['1h', '1s'], ['4h', '4s'], ['1d', '1g']].map(([v, t]) => `<button class="chip" data-otf="${v}" aria-pressed="${S.oppTf === v}">${t}</button>`).join('');
+  $('#vOpp').innerHTML = `
+  <div class="ohead"><h2>${list.length ? `${list.length} ${S.oppAll ? '' : 'güçlü '}sinyal` : 'Şu an güçlü sinyal yok'}</h2>
+    <span class="sub">${nL ? `<b class="up">${nL} long</b>` : ''}${nL && nS ? ' · ' : ''}${nS ? `<b class="dn">${nS} short</b>` : ''}${list.length ? ' · ' : ''}${S.set.watch.length} coin × ${tfs.map(t => TFNAME[t]).join(', ')} tarandı${S.oppBusy ? ' · taranıyor…' : S.oppAt ? ' · ' + ago(S.oppAt) : ''}</span></div>
+  <div class="bar"><div class="chips" role="group" aria-label="Periyot">${chips}</div><span class="grow"></span>
+    <label class="switch"><input type="checkbox" id="oppAll" ${S.oppAll ? 'checked' : ''}> Normal al/sat sinyallerini de göster</label></div>
+  ${list.length ? `<div class="cards">${list.map(oppCard).join('')}</div>` : `<div class="panel empty">${S.oppBusy && !Object.keys(S.opp).length ? 'Taranıyor…' : `Takip listendeki coinlerde ${S.oppAll ? 'al/sat' : 'güçlü (±60 üzeri)'} sinyal yok. Beklemek de bir pozisyondur; tarama otomatik yenilenir.${S.oppAll ? '' : ' Daha fazla sonuç için yukarıdan normal sinyalleri de açabilirsin.'}`}</div>`}
+  <p class="note">Giriş = sinyalin oluştuğu son kapanış. SL son 10 mumun dibi/tepesi ve ATR'ye göre, TP'ler 1,5R / 2,5R / 4R. Miktar, stop olursa bakiyenin %${nf(S.set.riskPct, 1)}'ini kaybedecek şekilde hesaplandı (Ayarlar). Short işlemler vadeli hesap gerektirir. Yatırım tavsiyesi değildir.</p>`;
+  for (const s of document.querySelectorAll('#vOpp .ladder svg')) { roMeter.observe(s.parentNode); drawLadder(s); }
+}
+function oppCard(o) {
+  const { A, sym, tf } = o, P = A.plan, L = A.label, long = P.side > 0, t = S.tick[sym], now = t?.c ?? P.entry;
+  const age = signalAge(A), moved = (now / P.entry - 1) * 100 * P.side, bt = A.bt;
+  const hitTp = long ? now >= P.tps[0].price : now <= P.tps[0].price, hitSl = long ? now <= P.stop : now >= P.stop;
+  const lv = [['Giriş', P.entry, null, ''], ['SL', P.stop, (P.stop / P.entry - 1) * 100, 'dn'], ...P.tps.map((x, i) => ['TP' + (i + 1), x.price, (x.price / P.entry - 1) * 100, 'up'])];
+  return `<article class="card ${long ? 'long' : 'short'}">
+    <div class="ctop"><span class="sym">${esc(base(sym))}</span><span class="side-b ${long ? 'long' : 'short'}">${long ? 'LONG' : 'SHORT'}</span>
+      <span class="pill p-${L.key}">${L.text} <span class="num">${A.last.score > 0 ? '+' : ''}${A.last.score}</span></span><span class="sub">${TFNAME[tf]}</span>
+      <span style="margin-left:auto" class="num ${moved >= 0 ? 'up' : 'dn'}" title="Girişten bu yana">${px(now)} (${pct(moved, 2)})</span></div>
+    <div class="ladder fig"><svg data-ladder="${esc(sym)}|${tf}" role="img" aria-label="${esc(base(sym))} giriş, stop ve hedef seviyeleri"></svg></div>
+    <div class="lv">${lv.map(([n, v, d, c]) => `<div><span>${n}</span><b class="num">${px(v)}</b>${d === null ? `<i class="sub">${nf(P.distPct, 2)}% risk</i>` : `<i class="num ${c}">${pct(d)}</i>`}</div>`).join('')}</div>
+    ${hitSl ? '<div class="warnline">Fiyat stop seviyesini geçmiş: bu sinyal geçersiz.</div>' : hitTp ? '<div class="warnline">Fiyat TP1\'e ulaşmış: geç giriş riski/ödülü bozar.</div>' : Math.abs(moved) > P.distPct * 0.5 ? '<div class="warnline">Fiyat girişten uzaklaşmış; bu fiyattan girersen risk/ödül değişir.</div>' : ''}
+    <div class="cfoot"><span>Sinyal ${age.bars <= 0 ? 'son mumda' : age.bars + ' mum önce'} (${tdate(age.t, tf)}) · Miktar <b class="num">${nf(P.qty, P.qty >= 100 ? 1 : 5)}</b> · Risk <b class="num">${nf(P.riskAmt, 2)} USDT</b> · Geçmiş test: %${nf(bt.winRate, 0)} kazanç, kâr faktörü ${bt.profitFactor === Infinity ? '∞' : nf(bt.profitFactor, 2)}</span>
+      <span class="grow"></span><button class="btn" data-copy="${esc(sym)}|${tf}">Kopyala</button><button class="btn" data-open="${esc(sym)}|${tf}">Grafik</button></div>
+  </article>`;
+}
+function drawLadder(s) {
+  const o = S.opp[s.dataset.ladder]; if (!o) return;
+  const W = s.clientWidth, H = s.clientHeight; if (!W) return;
+  const { A } = o, P = A.plan, c = A.k.c.slice(-60), long = P.side > 0;
+  const vals = c.concat([P.stop, P.tps[2].price]), mn = Math.min(...vals), mx = Math.max(...vals);
+  const lw = W < 420 ? 64 : 84, cx1 = (W - lw) * 0.62, y = v => 8 + (mx - v) / (mx - mn || 1) * (H - 16);
+  const pts = c.map((v, i) => `${(i / (c.length - 1) * cx1).toFixed(1)},${y(v).toFixed(1)}`).join(' ');
+  const x0 = cx1 + 4, x1 = W - lw;
+  const row = (v, col, t, bold) => `<line x1="${x0}" x2="${x1}" y1="${y(v)}" y2="${y(v)}" stroke="${col}" stroke-width="${bold ? 2 : 1}"/><text x="${x1 + 6}" y="${y(v)}" dominant-baseline="middle" font-size="12" fill="${col}" ${bold ? 'font-weight="600"' : ''}>${t}</text>`;
+  // etiketlerin çakışmasını önle: hedefler arası yeterli boşluk yoksa yalnız TP1 ve TP3
+  const gap = Math.abs(y(P.tps[1].price) - y(P.tps[0].price));
+  s.innerHTML = `<rect x="${x0}" y="${Math.min(y(P.entry), y(P.stop))}" width="${x1 - x0}" height="${Math.abs(y(P.stop) - y(P.entry))}" fill="var(--sell)" opacity=".16"/>
+    <rect x="${x0}" y="${Math.min(y(P.entry), y(P.tps[2].price))}" width="${x1 - x0}" height="${Math.abs(y(P.tps[2].price) - y(P.entry))}" fill="var(--buy)" opacity=".14"/>
+    <polyline points="${pts}" fill="none" stroke="var(--ink)" stroke-width="1.6" stroke-linejoin="round"/>
+    <circle cx="${cx1}" cy="${y(c[c.length - 1])}" r="4" fill="var(--ptr)"/>
+    ${row(P.stop, 'var(--sell)', 'SL')}${P.tps.map((t, i) => gap < 14 && i === 1 ? '' : row(t.price, 'var(--buy)', 'TP' + (i + 1))).join('')}${row(P.entry, 'var(--ink)', 'Giriş', 1)}`;
+}
+document.addEventListener('click', async e => {
+  const ot = e.target.closest('[data-otf]'); if (ot) { S.oppTf = ot.dataset.otf; store.set('oppTf', S.oppTf); renderOpp(); oppScan(); }
+  const op = e.target.closest('[data-open]'); if (op) { const [sym, tf] = op.dataset.open.split('|'); S.dtf = tf; S.sel = null; const h = 'coin-' + sym.toLowerCase(); if (location.hash === '#' + h) route(); else location.hash = h; }
+  const cp = e.target.closest('[data-copy]');
+  if (cp) {
+    const o = S.opp[cp.dataset.copy]; if (!o) return; const P = o.A.plan;
+    const txt = `${base(o.sym)}/USDT ${P.side > 0 ? 'LONG' : 'SHORT'} (${TFNAME[o.tf]}, puan ${o.A.last.score})\nGiriş: ${px(P.entry)}\nSL: ${px(P.stop)}\n${P.tps.map((t, i) => `TP${i + 1}: ${px(t.price)}`).join('\n')}\nMiktar: ${nf(P.qty, 5)} · Risk: ${nf(P.riskAmt, 2)} USDT`;
+    try { await navigator.clipboard.writeText(txt); cp.textContent = 'Kopyalandı'; } catch { cp.textContent = 'Kopyalanamadı'; }
+    setTimeout(() => { cp.textContent = 'Kopyala'; }, 1600);
+  }
+});
+document.addEventListener('change', e => { if (e.target.id === 'oppAll') { S.oppAll = e.target.checked; store.set('oppAll', S.oppAll); renderOpp(); } });
+
+/* ---------- haberler ---------- */
+S.news = []; S.newsAt = 0; S.newsErr = '';
+const NAMES = { BTC: ['bitcoin'], ETH: ['ethereum', 'ether'], SOL: ['solana'], BNB: ['binance coin'], XRP: ['ripple'], DOGE: ['dogecoin'], ADA: ['cardano'], AVAX: ['avalanche'], LINK: ['chainlink'], SUI: [], TRX: ['tron'], DOT: ['polkadot'], PEPE: [], ARB: ['arbitrum'], OP: ['optimism'], TON: ['toncoin'], SHIB: ['shiba inu'], LTC: ['litecoin'], NEAR: [], APT: ['aptos'] };
+const safeUrl = u => /^https?:\/\//i.test(u || '') ? u : '#';
+function coinsIn(title) {
+  const out = [];
+  for (const sym of S.set.watch) {
+    const b = base(sym);
+    const re = new RegExp(`(^|[^A-Za-z0-9])${b}([^A-Za-z0-9]|$)`);        // büyük harf sembol (ör. SOL, ADA)
+    const names = NAMES[b] || [];
+    if (re.test(title) || names.some(n => title.toLocaleLowerCase('tr').includes(n))) out.push(sym);
+  }
+  return out;
+}
+async function loadNews(force) {
+  if (!force && Date.now() - S.newsAt < 4 * 60e3) return;
+  if (S.mode === 'demo') { S.newsErr = 'Önizleme modunda haber gösterilmez; uygulamayı kendi tarayıcında açınca canlı haberler gelir.'; renderNews(); return; }
+  S.newsAt = Date.now();
+  const items = [];
+  const src = [
+    getJSON('https://api.rss2json.com/v1/api.json?rss_url=' + encodeURIComponent('https://tr.cointelegraph.com/rss')).then(j => {
+      for (const x of j.items || []) items.push({ title: x.title, url: x.link, t: Date.parse((x.pubDate || '').replace(' ', 'T') + 'Z'), src: 'Cointelegraph TR', lang: 'tr' });
+    }),
+    getJSON('https://min-api.cryptocompare.com/data/v2/news/?lang=EN').then(j => {
+      for (const x of (j.Data || []).slice(0, 30)) items.push({ title: x.title, url: x.url, t: x.published_on * 1000, src: x.source_info?.name || x.source || 'CryptoCompare', lang: 'en' });
+    })
+  ];
+  const r = await Promise.allSettled(src);
+  if (items.length) {
+    const seen = new Set();
+    S.news = items.filter(x => x.title && ok(x.t) && !seen.has(x.title) && seen.add(x.title)).sort((a, b) => b.t - a.t).slice(0, 40);
+    S.newsErr = r.some(x => x.status === 'rejected') ? 'Bazı haber kaynaklarına ulaşılamadı.' : '';
+  } else S.newsErr = 'Haber kaynaklarına şu an ulaşılamıyor.';
+  renderNews();
+}
+function newsHtml(limit) {
+  const sig = sym => { const r = S.res[sym]; return r?.A?.label ? r.A.label.side : 0; };
+  const list = S.news.slice(0, limit);
+  return `${S.newsErr ? `<p class="small">${esc(S.newsErr)}</p>` : ''}${list.length ? `<div class="news">${list.map(n => {
+    const cs = coinsIn(n.title);
+    return `<a class="item" href="${esc(safeUrl(n.url))}" target="_blank" rel="noopener noreferrer"><div class="nt">${esc(n.title)}</div>
+      <div class="nm"><span>${esc(n.src)}</span><span>· ${ago(n.t)}</span>${cs.map(c => `<span class="tag ${sig(c) > 0 ? 'sb' : sig(c) < 0 ? 'ss' : ''}">${esc(base(c))}</span>`).join('')}</div></a>`;
+  }).join('')}</div>` : (S.newsErr ? '' : '<p class="small">Haberler yükleniyor…</p>')}`;
+}
+function renderNews() {
+  const side = $('#newsSide');
+  if (side) side.innerHTML = `<div class="panel"><div class="bar" style="margin-bottom:4px"><h2 style="margin:0">Son haberler</h2><span class="grow"></span><a class="small" href="#haberler">Tümü</a></div>${newsHtml(15)}</div>`;
+  if (S.view === 'news') $('#vNews').innerHTML = `<div class="ohead"><h2>Son haberler</h2><span class="sub">Türkçe ve İngilizce kaynaklar, her 5 dakikada yenilenir. Etiket rengi o coinin güncel sinyalidir (yeşil al, kırmızı sat).</span></div>
+    <div class="panel">${newsHtml(40)}</div><p class="note">Kaynaklar: Cointelegraph Türkçe, CryptoCompare. Haberler sinyal puanına dahil edilmez; manşetler fiyatı genelde çok hızlı fiyatlar, haberi teyit etmeden işlem yapma.</p>`;
+}
+
 /* ---------- ayarlar ---------- */
 function renderSettings() {
   const st = S.set, perm = 'Notification' in window ? Notification.permission : 'yok';
@@ -652,6 +812,7 @@ setInterval(status, 15e3);
 addEventListener('resize', () => { renderList(); });
 if ('serviceWorker' in navigator && location.protocol === 'https:') { navigator.serviceWorker.register('sw.js').catch(() => { }); }
 
-renderList(); route(); status();
-scan().then(() => { connectWS(); schedule(); });
+renderList(); route(); status(); renderNews();
+scan().then(() => { connectWS(); schedule(); loadNews(); });
+setInterval(() => { if (document.visibilityState === 'visible') loadNews(); }, 5 * 60e3);
 }
