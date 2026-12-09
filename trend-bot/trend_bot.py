@@ -51,8 +51,11 @@ STATE_FILE = os.path.join(HERE, "trend_state.json")
 TR = timezone(timedelta(hours=3))
 H4_MS, D_MS = 4 * 3600_000, 86400_000
 
+# Kripto olmayan kontratlar (emtia, hisse, ETF) ve sabit coinler taranmaz: strateji bunlarda test edilmedi
 EXCLUDE = {"XAUUSDT", "XAUTUSDT", "PAXGUSDT", "XAGUSDT", "NVDAUSDT", "TSLAUSDT", "AAPLUSDT",
            "MSTRUSDT", "COINUSDT", "HOODUSDT", "AMZNUSDT", "GOOGLUSDT", "METAUSDT", "MSFTUSDT",
+           "SOXLUSDT", "TQQQUSDT", "SPYUSDT", "QQQUSDT", "CRCLUSDT", "AMDUSDT", "INTCUSDT",
+           "PLTRUSDT", "NFLXUSDT", "AVGOUSDT", "TSMUSDT", "BABAUSDT", "ORCLUSDT", "GMEUSDT",
            "USDCUSDT", "USDEUSDT", "FDUSDUSDT"}
 AGREEMENT_ERRORS = ("110123", "110126")
 BLOCKED = set()
