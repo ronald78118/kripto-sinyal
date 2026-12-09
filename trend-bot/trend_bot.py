@@ -46,6 +46,7 @@ MAX_OPEN = 3
 LEVERAGE = 5              # sadece teminat icin; risk RISK_USDT ile sinirli
 TOP_N = 30
 MIN_TURNOVER = 20_000_000
+MAX_SIGNAL_AGE_MIN = 15   # yeni islem yalniz mum kapanali bu kadar dakika olduysa (geri testte giris = kapanistan hemen sonra)
 REPORT_HOUR_TR = 23
 STATE_FILE = os.path.join(HERE, "trend_state.json")
 TR = timezone(timedelta(hours=3))
@@ -140,7 +141,8 @@ def analyze(symbol):
         return None
     th = T.TH_NORMAL
     side = 1 if (sc >= th and sp < th) else -1 if (sc <= -th and sp > -th) else 0
-    res = dict(score=sc, prev=sp, side=side, htf=htf[i], ok=False, reasons=[], plan=None)
+    age_min = (time.time() * 1000 - k["closeT"][i]) / 60_000
+    res = dict(score=sc, prev=sp, side=side, htf=htf[i], ok=False, reasons=[], plan=None, age_min=age_min)
     if side:
         okk, reasons, plan = T.gate(I, i, side, htf[i], FEE_PCT, SLIP_PCT)
         res.update(ok=okk, reasons=reasons, plan=plan)
@@ -289,6 +291,9 @@ def scan(st):
             continue
         time.sleep(0.25)
         if not a or not a["side"]:
+            continue
+        if a["age_min"] > MAX_SIGNAL_AGE_MIN:
+            log(f"{sym}: sinyal {a['age_min']:.0f} dk once kapanan mumda, gec giris yapilmaz")
             continue
         if not a["ok"]:
             blocked += 1
