@@ -72,7 +72,7 @@ Logda `Trend botu basladi - DEMO` ve `Tarama bitti` satırları görünmeli.
 
 - **İşlem sıklığı:** Bot 4 saatte bir tarar (TR saatiyle 03:00, 07:00, 11:00, 15:00, 19:00, 23:00). Haftada birkaç işlem açar. Sık işlem yapmaması normaldir.
 - **Kazanma oranı yaklaşık %38.** Art arda 4–5 stop olması beklenen bir durum. Kâr, 2R hedefe ulaşan işlemlerden gelir.
-- **Risk:** İşlem başı en fazla ~27 USDT (komisyon dahil), aynı anda en fazla 3 pozisyon.
+- **Risk:** İşlem başı en fazla ~100 USDT (komisyon dahil), aynı anda en fazla 3 pozisyon.
 - **Taranmayan kontratlar:** Altın, gümüş ve hisse kontratları (XAUT, PAXG, NVDA vb.) taranmaz.
 - **Logları izlemek:** `journalctl -u trend4h -f`
 - **Durdurmak:** `systemctl stop trend4h`

@@ -39,7 +39,7 @@ TG_CHAT = env("TELEGRAM_CHAT_ID", "CHAT_ID", "TG_CHAT_ID")
 DEMO = env("BYBIT_DEMO", default="true").lower() != "false"
 
 # ---- Ayarlar (geri testle ayni) ----
-RISK_USDT = 27.0          # stop olursa kayip (komisyon dahil)
+RISK_USDT = 100.0         # stop olursa kayip (komisyon dahil)
 TARGET_R = 2.0
 FEE_PCT, SLIP_PCT = 0.06, 0.03
 MAX_OPEN = 3
