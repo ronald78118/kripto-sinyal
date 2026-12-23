@@ -19,9 +19,9 @@ boom(0,.55);whoosh(2.4,1.1,.5)
 for a in(7,12,17,22.4):whoosh(a,1.6,.28);boom(a+1.2,.4)
 T=3.6;step=1.0
 while T<27.2:
-    u=np.arange(int(.3*S))/S;put(np.sin(2*np.pi*(52*u+4*(1-np.exp(-u*30))))*np.exp(-u*13),T,.42)
-    put(lp(r.normal(size=len(u)),6000,'high')*np.exp(-u*70),T+step/2,.05);step=np.interp(T,[3,12,17,22,27],[1,.75,.6,.5,.33]);T+=step
-boom(28.35,1.0,38)
+    u=np.arange(int(.3*S))/S;put(np.sin(2*np.pi*(46*u+3*(1-np.exp(-u*30))))*np.exp(-u*9),T,.30)
+    put(lp(r.normal(size=len(u)),6000,'high')*np.exp(-u*70),T+step/2,.012);step=np.interp(T,[3,12,17,22,27],[1,.75,.6,.5,.33]);T+=step
+boom(27.95,1.0,38)
 n=int(3*S);put(lp(r.normal(size=n),1200)*np.exp(-np.linspace(0,5,n)),28.4,.35)
 seq=[A*8,C*8,E*8,G*8,E*8,C*8]
 for i,a in enumerate(np.arange(30,38.6,.36)):
