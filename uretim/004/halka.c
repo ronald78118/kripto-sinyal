@@ -1,0 +1,168 @@
+// 004: Dunya'nin halkalari. Fizik tabanli gok (tek sacilma), dogru geometriyle halka + Dunya'nin golgesi, asinmis arazi, deniz, sehir, dikili taslar, uzay.
+// gcc -O3 -march=native -ffast-math -shared -fPIC -o halka.so halka.c -lm
+#include <math.h>
+#include <stdlib.h>
+#include <string.h>
+typedef float f;
+#define N 2048
+#define M (N-1)
+static f HM[N*N],SH[N*N],AO[N*N],NT[1024*1024],DT[N*N];static f CELL=8,DAMP=1;
+static inline f cl(f x,f a,f b){return x<a?a:x>b?b:x;}
+static inline f ss(f a,f b,f x){x=cl((x-a)/(b-a),0,1);return x*x*(3-2*x);}
+static inline f mx(f a,f b){return a>b?a:b;}static inline f mn(f a,f b){return a<b?a:b;}
+static unsigned hs(int x,int y,int s){unsigned h=x*374761393u+y*668265263u+s*2246822519u;h=(h^(h>>13))*1274126177u;return h^(h>>16);}
+static inline f hf(int x,int y,int s){return (hs(x,y,s)&0xffffff)/16777216.f;}
+static inline f nz(f x,f y){int i=floorf(x),j=floorf(y);f u=x-i,v=y-j;int a=i&1023,b=(i+1)&1023,c=(j&1023)*1024,d=((j+1)&1023)*1024;u=u*u*(3-2*u);v=v*v*(3-2*v);return NT[c+a]*(1-u)*(1-v)+NT[c+b]*u*(1-v)+NT[d+a]*(1-u)*v+NT[d+b]*u*v;}
+static inline f nzd(f x,f y,f*g){int i=floorf(x),j=floorf(y);f u=x-i,v=y-j;int a=i&1023,b=(i+1)&1023,c=(j&1023)*1024,d=((j+1)&1023)*1024;f U=u*u*(3-2*u),Vv=v*v*(3-2*v);f A=NT[c+a],B=NT[c+b],C=NT[d+a],D=NT[d+b];g[0]=6*u*(1-u)*((B-A)*(1-Vv)+(D-C)*Vv);g[1]=6*v*(1-v)*((C-A)*(1-U)+(D-B)*U);return A+(B-A)*U+(C-A)*Vv+(A-B-C+D)*U*Vv;}
+static inline f fbm(f x,f y,int o){f s=0,a=.5f;for(int k=0;k<o;k++){s+=a*nz(x,y);f X=x*1.62f-y*1.21f+17.3f;y=x*1.21f+y*1.62f+9.1f;x=X;a*=.5f;}return s;}
+static inline f n3(f x,f y,f z){int k=floorf(z);f w=z-k;w=w*w*(3-2*w);f a=nz(x+k*37.17f,y+k*91.7f),b=nz(x+(k+1)*37.17f,y+(k+1)*91.7f);return a+(b-a)*w;}
+static inline f f3(f x,f y,f z,int o){f s=0,a=.5f;for(int k=0;k<o;k++){s+=a*n3(x,y,z);x=x*2.03f+7.1f;y=y*2.03f+3.3f;z=z*2.03f+5.7f;a*=.5f;}return s;}
+static inline f bil(const f*T,f x,f y){int i=floorf(x),j=floorf(y);f u=x-i,v=y-j;int a=i&M,b=(i+1)&M,c=(j&M)*N,d=((j+1)&M)*N;f p=T[c+a],q=T[c+b],r=T[d+a],s=T[d+b];return p+(q-p)*u+(r-p)*v+(p-q-r+s)*u*v;}
+static inline f cub(const f*T,f x,f y){ // yumusak (B-spline) yukseklik: yakin planda fasetleri giderir
+ int i=floorf(x),j=floorf(y);f u=x-i,v=y-j;f wx[4],wy[4];f U=1-u,Vv=1-v;wx[0]=U*U*U/6;wx[1]=(4-6*u*u+3*u*u*u)/6;wx[2]=(4-6*U*U+3*U*U*U)/6;wx[3]=u*u*u/6;wy[0]=Vv*Vv*Vv/6;wy[1]=(4-6*v*v+3*v*v*v)/6;wy[2]=(4-6*Vv*Vv+3*Vv*Vv*Vv)/6;wy[3]=v*v*v/6;
+ f s=0;for(int b=0;b<4;b++){const f*q=T+((j+b-1)&M)*N;s+=wy[b]*(wx[0]*q[(i-1)&M]+wx[1]*q[i&M]+wx[2]*q[(i+1)&M]+wx[3]*q[(i+2)&M]);}return s;}
+void tohum(){for(int i=0;i<1024*1024;i++)NT[i]=hf(i&1023,i>>10,77);}
+static inline f det(f x,f y){f a=fbm(x*.022f,y*.022f,5)-.48f,b=fabsf(fbm(x*.045f+31,y*.045f,5)-.48f);return a*11.f-b*13.f+3;}
+static inline f HD(f x,f y,f z){f h=z<CELL*260?cub(HM,x/CELL,y/CELL):bil(HM,x/CELL,y/CELL);if(DAMP>0&&z<2600)h+=DAMP*det(x,y)*(1-ss(1100,2600,z));return h;}
+f yuk(f x,f y){return HD(x,y,1);}
+void arazi(const f*h,f cell,f damp){memcpy(HM,h,sizeof HM);CELL=cell;DAMP=damp;}
+// damla asindirmasi
+void asindir(f*h,int drops,int life,int seed){unsigned s=seed*7919u+13;
+#define RND ((s=s*1664525u+1013904223u),(s>>8)/16777216.f)
+ for(int d=0;d<drops;d++){f x=RND*N,y=RND*N,dx=0,dy=0,sp=1,w=1,sed=0;for(int k=0;k<life;k++){int i=floorf(x),j=floorf(y);f u=x-i,v=y-j;int a=i&M,b=(i+1)&M,c=(j&M)*N,e=((j+1)&M)*N;f p=h[c+a],q=h[c+b],r=h[e+a],t=h[e+b];
+   f gx=(q-p)*(1-v)+(t-r)*v,gy=(r-p)*(1-u)+(t-q)*u;f H0=p*(1-u)*(1-v)+q*u*(1-v)+r*(1-u)*v+t*u*v;dx=dx*.06f-gx*.94f;dy=dy*.06f-gy*.94f;f l=sqrtf(dx*dx+dy*dy);if(l<1e-7f)break;dx/=l;dy/=l;x+=dx;y+=dy;
+   int i2=floorf(x),j2=floorf(y);f u2=x-i2,v2=y-j2;int a2=i2&M,b2=(i2+1)&M,c2=(j2&M)*N,e2=((j2+1)&M)*N;f H1=h[c2+a2]*(1-u2)*(1-v2)+h[c2+b2]*u2*(1-v2)+h[e2+a2]*(1-u2)*v2+h[e2+b2]*u2*v2;f dh=H1-H0;
+   f cap=mx(-dh,.0008f)*sp*w*4.f;if(sed>cap||dh>0){f dep=dh>0?mn(dh,sed):(sed-cap)*.3f;sed-=dep;h[c+a]+=dep*(1-u)*(1-v);h[c+b]+=dep*u*(1-v);h[e+a]+=dep*(1-u)*v;h[e+b]+=dep*u*v;}
+   else{f er=mn((cap-sed)*.3f,-dh);for(int m=-2;m<=2;m++)for(int n=-2;n<=2;n++){f wg=mx(0,2.4f-sqrtf((n-u)*(n-u)+(m-v)*(m-v)))/ 14.5f;h[((j+m)&M)*N+((i+n)&M)]-=er*wg;}sed+=er;}
+   sp=sqrtf(mx(0,sp*sp-dh*4));w*=.985f;}}}
+void pisir(f sx,f sy,f sz,f soft){f l=sqrtf(sx*sx+sy*sy)+1e-6f;f dx=sx/l,dy=sy/l,tn=sz/l;
+ for(int j=0;j<N;j++)for(int i=0;i<N;i++){f h=HM[j*N+i]+CELL*.08f;f m=1;for(f t=1.5;t<800;t*=1.05f,t+=.6f){f q=HM[(((int)(j+dy*t+.5f))&M)*N+(((int)(i+dx*t+.5f))&M)];f d=(h+tn*t*CELL-q)/(t*CELL*soft);if(d<m){m=d;if(m<-1)break;}}SH[j*N+i]=ss(-1,1,m);}
+ int Rr[3]={3,11,36};for(int j=0;j<N;j++)for(int i=0;i<N;i++){f h=HM[j*N+i],o=0;for(int k=0;k<3;k++){int r=Rr[k];f s=0;for(int q=0;q<4;q++){int a=(q==0)*r-(q==1)*r,b=(q==2)*r-(q==3)*r;s+=HM[((j+b)&M)*N+((i+a)&M)];}o+=(s*.25f-h)/(r*CELL);}AO[j*N+i]=cl(1-o*.7f,.25f,1.15f);}}
+// ---- gok: tek sacilma tablosu (Rayleigh+Mie+ozon), gunese gore azimut
+#define LA 128
+#define LE 160
+typedef struct{f v[LA*LE*3];}LUT;
+static const f BR[3]={5.8e-6f,13.5e-6f,33.1e-6f},BO[3]={.65e-6f,1.88e-6f,.085e-6f};
+static void dep_(f r,f mu,f*o,f bm){f Rt=6460e3f;f b=r*mu;f L=-b+sqrtf(mx(0,b*b-r*r+Rt*Rt));f a=0,m=0,z=0;for(int i=0;i<14;i++){f t=(i+.5f)/14*L;f h=sqrtf(r*r+t*t+2*r*t*mu)-6360e3f;if(h<-20e3f){a=1e9;break;}h=mx(h,0);a+=expf(-h/8000)*L/14;m+=expf(-h/1200)*L/14;z+=mx(0,1-fabsf(h-25000)/15000)*L/14;}
+ f dg=r*r*(1-mu*mu);if(mu<0&&dg<6352e3f*6352e3f)a=1e9;for(int p=0;p<3;p++)o[p]=BR[p]*a+bm*1.1f*m+BO[p]*z;}
+void gok(LUT*T,f sel,f bm,f g){f sz=sinf(sel),sc=cosf(sel);for(int e=0;e<LE;e++)for(int a=0;a<LA;a++){f q=(f)e/(LE-1);f el=q*q*1.5708f;f az=a*3.14159f/(LA-1);f dz=sinf(el),dx=cosf(el)*cosf(az);f mu=dx*sc+dz*sz;f R0=6360.05e3f,Rt=6460e3f;f b=R0*dz;f L=-b+sqrtf(b*b-R0*R0+Rt*Rt);f od[3]={0,0,0},S[3]={0,0,0};f pr=.0597f*(1+mu*mu),pm=.1194f*(1-g*g)*(1+mu*mu)/((2+g*g)*powf(1+g*g-2*g*mu,1.5f));f tp=0;
+  for(int i=0;i<40;i++){f w=(i+1)/40.f;f t1=w*w*L;f dt=t1-tp;f t=tp+dt*.5f;tp=t1;f x=dx*t,z=R0+dz*t,y=cosf(el)*sinf(az)*t;f r=sqrtf(x*x+y*y+z*z);f h=mx(0,r-6360e3f);f dr=expf(-h/8000)*dt,dm=expf(-h/1200)*dt,doz=mx(0,1-fabsf(h-25000)/15000)*dt;f ms=(x*sc+z*sz)/r;f o[3];dep_(r,ms,o,bm);
+   for(int p=0;p<3;p++){f oo=BR[p]*dr+bm*1.1f*dm+BO[p]*doz;f tr=expf(-od[p]-oo*.5f-o[p]);f trm=expf(-(od[p]+oo*.5f)-mn(o[p],60)*.35f);S[p]+=tr*(BR[p]*dr*pr+bm*dm*pm)+.022f*trm*(BR[p]*dr+bm*dm*.6f);od[p]+=oo;}}
+  for(int p=0;p<3;p++)T->v[(e*LA+a)*3+p]=S[p]*20;}}
+static void lut(const LUT*T,f vx,f vy,f vz,f sx,f sy,f*c){f l=sqrtf(vx*vx+vy*vy)+1e-6f,m=sqrtf(sx*sx+sy*sy)+1e-6f;f az=acosf(cl((vx*sx+vy*sy)/(l*m),-1,1))/3.14159f*(LA-1);f e=sqrtf(asinf(cl(vz,0,1))/1.5708f)*(LE-1);int i=mn(az,LA-2),j=mn(e,LE-2);f u=az-i,v=e-j;for(int p=0;p<3;p++){const f*q=T->v+(j*LA+i)*3+p;c[p]=(q[0]*(1-u)+q[3]*u)*(1-v)+(q[LA*3]*(1-u)+q[LA*3+3]*u)*v;}}
+// ---- halka
+#define RN 16384
+static f RP[RN+1],RT[RN+1],RCX[3][RN+1];static const f R0_=1.20f,R1_=2.30f; // birikimli
+void halkakur(){double s=0,t=0,c[3]={0,0,0};for(int i=0;i<RN;i++){f r=R0_+(R1_-R0_)*(i+.5f)/RN;f n=0,a=.5f,fr=14;for(int k=0;k<9;k++){n+=a*nz(r*fr+k*13.7f,k*5.3f+.5f);fr*=2.07f;a*=.72f;}n=(n-.80f)*1.35f;
+  f T=ss(1.235f,1.27f,r)*(.16f+.10f*n)+ss(1.50f,1.56f,r)*(1.25f+1.5f*n);T*=1-ss(1.945f,1.955f,r)*(1-ss(2.022f,2.034f,r))*.94f;if(r>2.03f)T=(.62f+.55f*n);T*=1-.95f*ss(.0065f,.0035f,fabsf(r-2.185f));T*=1-ss(2.262f,2.270f,r);if(fabsf(r-1.985f)<.006f)T+=.16f;T=mx(T,0);
+  f al=.60f+.55f*n;f w=ss(1.3f,1.9f,r+n*.25f);RP[i]=s;RT[i]=t;s+=T*0+(1-expf(-T*1.6f))*al;t+=T;f col[3]={.98f,.80f+.07f*w,.60f+.17f*w};for(int p=0;p<3;p++){RCX[p][i]=c[p];c[p]+=(1-expf(-T*1.6f))*al*col[p];}}
+ RP[RN]=s;RT[RN]=t;for(int p=0;p<3;p++)RCX[p][RN]=c[p];}
+static inline f pre(const f*A,f x){x=cl(x,0,RN-.001f);int i=x;f u=x-i;return A[i]*(1-u)+A[i+1]*u;}
+// P,d,S: Dunya ekseni takiminda; a: piksel acisi; c: renk, donus: optik kalinlik
+static f halka(const f*P,const f*d,const f*S,f a,f*c,f*rr){c[0]=c[1]=c[2]=0;if(fabsf(d[2])<1e-7f)return 0;f t=-P[2]/d[2];if(t<=0)return 0;f X=P[0]+t*d[0],Y=P[1]+t*d[1];f r=sqrtf(X*X+Y*Y);*rr=t;if(r<R0_-.1f||r>R1_+.1f)return 0;
+ f dr=t*a*(1+fabsf((X*d[0]+Y*d[1])/r)/fabsf(d[2]));dr=mx(dr,1e-5f);f k=RN/(R1_-R0_);f x0=(r-dr*.5f-R0_)*k,x1=(r+dr*.5f-R0_)*k;f iw=1/(x1-x0);f tau=(pre(RT,x1)-pre(RT,x0))*iw;if(tau<1e-4f)return 0;
+ f s=X*S[0]+Y*S[1],sh=1;if(s<0){f qx=X-s*S[0],qy=Y-s*S[1],qz=-s*S[2];f D=sqrtf(qx*qx+qy*qy+qz*qz);sh=ss(1-.010f,1+.014f,D);}
+ f same=(P[2]*S[2]>=0)?1:.42f;f mu=d[0]*S[0]+d[1]*S[1]+d[2]*S[2];f ph=.62f+.38f*mu*mu-.18f*mu; // arkadan aydinlik biraz daha parlak
+ for(int p=0;p<3;p++)c[p]=(pre(RCX[p],x1)-pre(RCX[p],x0))*iw*same*ph*(sh+(1-sh)*(p==0?.020f:p==1?.013f:.016f));return tau;}
+typedef struct{f px,py,pz,yaw,foc,hor,lat,t;f sun[3],key[3],keyc[3],amb[3];f sunI,sg,ringI,lutI,nlut;f night[3];f ext,exth,fog,fogh,cov,ch,cs,cwx,starI,sr;f rock[3],soil[3];f snow,snh,sea,wet,lit;f mode;}K;
+static LUT TS,TN;static f*STAR;static int SW,SHh;
+void yildiz(f*s,int w,int h){STAR=s;SW=w;SHh=h;}
+void gokkur(f sel,f bm,f g,f sel2){gok(&TS,sel,bm,g);gok(&TN,sel2,4e-6f,.6f);}
+static void ef(const K*k,const f*v,f*o){f c=cosf(k->lat),s=sinf(k->lat);o[0]=v[2]*c-v[1]*s;o[1]=v[0];o[2]=v[2]*s+v[1]*c;}
+static void atm(f vz,f*T){f el=asinf(cl(vz,0,1))*57.3f;f m=1/(mx(vz,0)+.50572f*powf(el+6.08f,-1.6364f));T[0]=expf(-(.050f+.03f)*m);T[1]=expf(-(.112f+.03f)*m);T[2]=expf(-(.255f+.032f)*m);}
+// gok rengi. a: piksel acisi, det: ayrintili (bulut)
+static void env(const K*k,f vx,f vy,f vz,f a,int det,f*c){f vv=mx(vz,.0005f);f sk[3],nk[3];lut(&TS,vx,vy,vv,k->sun[0],k->sun[1],sk);lut(&TN,vx,vy,vv,k->key[0],k->key[1],nk);
+ f T[3];atm(vv,T);f v[3]={vx,vy,vv},d[3],S[3],P[3]={cosf(k->lat),0,sinf(k->lat)},rc[3],t;ef(k,v,d);ef(k,k->sun,S);f tau=halka(P,d,S,a,rc,&t);f op=expf(-tau*1.3f);
+ for(int p=0;p<3;p++)c[p]=sk[p]*k->lutI+nk[p]*k->nlut+k->night[p]*(.55f+.6f*expf(-vv*4))+rc[p]*k->ringI*T[p];
+ if(k->starI>0&&STAR){f u=(atan2f(d[1],d[0])/6.28319f+.5f)*SW,w=(.5f-asinf(cl(d[2],-1,1))/3.14159f)*SHh;int i=u,j=w;i=((i%SW)+SW)%SW;j=cl(j,0,SHh-2);int i1=(i+1)%SW;u-=floorf(u);w-=floorf(w);f s=(STAR[j*SW+i]*(1-u)+STAR[j*SW+i1]*u)*(1-w)+(STAR[(j+1)*SW+i]*(1-u)+STAR[(j+1)*SW+i1]*u)*w;for(int p=0;p<3;p++)c[p]+=s*op*k->starI*T[p];}
+ f mu=vx*k->sun[0]+vy*k->sun[1]+vz*k->sun[2];if(k->sr>0){f os=expf(-tau/mx(.12f,fabsf(d[2])));f an=acosf(cl(mu,-1,1));f q=ss(k->sr*1.03f,k->sr*.97f,an);if(q>0)for(int p=0;p<3;p++)c[p]+=q*(1-.5f*powf(mn(an/k->sr,1),4))*k->sunI*T[p]*(os*.99f+.01f)*(det?1:.6f);f gl=k->sg*(expf(-an/(k->sr*1.6f))*.5f+expf(-an/.16f)*.10f);for(int p=0;p<3;p++)c[p]+=gl*T[p]*(.25f+.75f*os);}
+ if(k->cov>0&&vz>.004f){f zz=vz+.035f;f X=vx/zz*k->ch*k->cs+k->t*k->cwx,Y=vy/zz*k->ch*k->cs*1.6f;int o=det?7:4;f wr=nz(X*.7f+3,Y*.7f)*1.4f;f n=fbm(X+wr,Y+wr*.6f,o);f th=1-k->cov;f den=ss(th*.62f,th*.62f+.34f,n);if(den>.003f){f e=.22f;f n2=fbm(X+wr+k->sun[0]*e,Y+wr*.6f+k->sun[1]*e,o-2);f li=expf(-mx(0,(n2-th*.62f))*3.4f);f pw=.30f+1.1f*powf(mx(0,mu),6)+3.f*powf(mx(0,mu),40);f A[3];
+   atm(cl(k->sun[2]+.05f,.012f,1),A);f hz=ss(.0f,.10f,vz);f al=den*.93f*hz;f kk=k->sun[2]>-.09f?1:0;f km=mx(0,vx*k->key[0]+vy*k->key[1]+vz*k->key[2]);for(int p=0;p<3;p++){f cc=A[p]*pw*li*k->sunI*.0016f*kk*(1-ss(.9f,1.f,den)*.4f)+k->amb[p]*(.5f-.22f*den)+k->keyc[p]*(1-kk)*(.05f+.12f*km*km*km)*li;c[p]=c[p]*(1-al)+al*(cc*T[p]+sk[p]*k->lutI*(1-T[p]));}}}
+}
+// deniz egimleri: 2 karo, mip'li
+static f*WS[2][11];static f WV[2][11];static int WN;static f WL[2];
+void dalga(int ti,const f*sx,const f*sy,int n,f L){WN=n;WL[ti]=L;int w=n;for(int l=0;l<11&&w>=1;l++,w/=2){if(!WS[ti][l])WS[ti][l]=malloc(8*w*w);f*o=WS[ti][l];double v=0;if(l==0)for(int i=0;i<n*n;i++){o[2*i]=sx[i];o[2*i+1]=sy[i];v+=sx[i]*sx[i]+sy[i]*sy[i];}
+  else{const f*q=WS[ti][l-1];int W=w*2;for(int j=0;j<w;j++)for(int i=0;i<w;i++)for(int p=0;p<2;p++){f s=.25f*(q[2*(2*j*W+2*i)+p]+q[2*(2*j*W+2*i+1)+p]+q[2*((2*j+1)*W+2*i)+p]+q[2*((2*j+1)*W+2*i+1)+p]);o[2*(j*w+i)+p]=s;v+=s*s;}}WV[ti][l]=v/w/w;}}
+static void ws(int ti,f x,f y,f lv,f*s,f*var){int l=cl(floorf(lv),0,8);f fr=cl(lv-l,0,1);for(int q=0;q<2;q++){int m=l+q;int w=WN>>m;const f*T=WS[ti][m];f X=x/WL[ti]*w-.5f,Y=y/WL[ti]*w-.5f;int i=floorf(X),j=floorf(Y);f u=X-i,v=Y-j;int a=i&(w-1),b=(i+1)&(w-1),c=(j&(w-1))*w,d=((j+1)&(w-1))*w;f g=q?fr:1-fr;for(int p=0;p<2;p++)s[p]+=g*((T[2*(c+a)+p]*(1-u)+T[2*(c+b)+p]*u)*(1-v)+(T[2*(d+a)+p]*(1-u)+T[2*(d+b)+p]*u)*v);*var+=g*(WV[ti][0]-WV[ti][m]);}}
+// ---- binalar: x,y,yarim en,yarim boy,tepe,tohum
+static int bina(const f*B,int nb,f ox,f oy,f oz,f dx,f dy,f dz,f*zt,f*n){int id=-1;if(fabsf(dx)<1e-6f)dx=1e-6f;if(fabsf(dy)<1e-6f)dy=1e-6f;if(fabsf(dz)<1e-6f)dz=1e-6f;for(int b=0;b<nb;b++){const f*q=B+6*b;f x0=(q[0]-q[2]-ox)/dx,x1=(q[0]+q[2]-ox)/dx,y0=(q[1]-q[3]-oy)/dy,y1=(q[1]+q[3]-oy)/dy;f xa=mn(x0,x1),xb=mx(x0,x1),ya=mn(y0,y1),yb=mx(y0,y1);f z1=(q[4]-oz)/dz,za=-1e9,zb=1e9;if(dz>0)zb=z1;else za=z1;
+  f a=mx(mx(xa,ya),za),c=mn(mn(xb,yb),zb);if(a<c&&a>1&&a<*zt){*zt=a;id=b;n[0]=n[1]=n[2]=0;if(a==xa)n[0]=dx>0?-1:1;else if(a==ya)n[1]=dy>0?-1:1;else n[2]=1;}}return id;}
+static void binaren(const K*k,const f*q,const f*n,f x,f y,f h,f fw,f*c){f u=n[0]!=0?y-q[1]:x-q[0];int sd=q[5];f r1=hf(sd,3,9),r2=hf(sd,5,9),r3=hf(sd,7,9);f gw=3.2f+2.2f*r1,gh=3.9f+.8f*r2;f fx=u/gw,fy=h/gh;int ix=floorf(fx),iy=floorf(fy);f ax=fx-ix,ay=fy-iy;f e=mx(.04f,fw/gw);
+ f wn=ss(.14f-e,.14f+e,ax)*(1-ss(.86f-e,.86f+e,ax))*ss(.22f-e,.22f+e,ay)*(1-ss(.84f-e,.84f+e,ay));f bl=.35f+.65f*ss(.5f,1.8f,fw/gw);wn=wn*(1-bl)+.45f*bl;f fl=hf(iy,sd,31);f on=hf(ix+700,iy+900,sd)<(.16f+.30f*r3)*(fl<.12f?2.4f:1);f br=.25f+1.3f*powf(hf(ix+100,iy+90,sd+5),2);f onb=(.16f+.30f*r3)*.62f;f L=(on*br*(1-bl)+onb*bl*.45f)*wn;if(n[2]>0)L=0;f wm=hf(ix/3+50,iy+20,sd+9);
+ f lc[3]={1.f,.66f+.16f*wm,.32f+.40f*wm};f nl=mx(0,n[0]*k->key[0]+n[1]*k->key[1]+n[2]*k->key[2]);f al=.055f+.05f*r1;for(int p=0;p<3;p++){c[p]=al*(k->keyc[p]*nl+k->amb[p]*1.3f)*(1-.5f*wn)+L*lc[p]*k->lit;}
+ f st=(expf(-h/9.f)*.10f+expf(-h/70.f)*.030f)*k->lit;c[0]+=st;c[1]+=st*.62f;c[2]+=st*.30f;}
+// ---- sis/pus
+static void pus(const K*k,f z,f h,f vx,f vy,f vz,f*c){f d=z;f a=k->pz/k->exth,b=h/k->exth;f m=fabsf(b-a)<1e-3f?expf(-a):(expf(-a)-expf(-b))/(b-a);f o=k->ext*d*mn(m,4);f a2=k->pz/k->fogh,b2=mx(h,0)/k->fogh;f m2=fabsf(b2-a2)<1e-3f?expf(-a2):(expf(-a2)-expf(-b2))/(b2-a2);
+ f x=k->px+vx*d*.7f,y=k->py+vy*d*.7f;f n=k->fog>0?.25f+1.5f*fbm(x*.0016f/(k->fogh/60)+k->t*.02f,y*.0016f/(k->fogh/60),4):1;f o2=k->fog*d*mn(m2,4)*n;f hc[3];K q=*k;q.cov=0;q.starI=0;q.ringI*=.0f;q.sr=0;f l=1/sqrtf(vx*vx+vy*vy+.0025f);env(&q,vx*l,vy*l,.05f*l,.01f,0,hc);f mu=mx(0,vx*k->sun[0]+vy*k->sun[1]+vz*k->sun[2]);
+ for(int p=0;p<3;p++){f be=p==0?.80f:p==1?1.f:1.32f;f T=expf(-o*be-o2);f km=mx(0,vx*k->key[0]+vy*k->key[1]+vz*k->key[2]);f fc=hc[p]*.9f+k->amb[p]*.10f+k->keyc[p]*(.012f+.05f*km*km*km);(void)mu;c[p]=c[p]*T+fc*(1-T);}}
+void ciz(const K*k,const f*B,int nb,int W,int Hh,f*out,f*dep){f cy=cosf(k->yaw),sy=sinf(k->yaw);f pa=1/k->foc;
+ for(int X=0;X<W;X++){f la=(X+.5f-W*.5f)/k->foc;f dx=cy+sy*la,dy=sy-cy*la;f z=.8f;int sky=k->mode==1;f zmax=k->mode==1?0:52000;
+  for(int Y=Hh-1;Y>=0;Y--){f sl=(k->hor-(Y+.5f))/k->foc;f vl=sqrtf(1+la*la+sl*sl);f vx=dx/vl,vy=dy/vl,vz=sl/vl;f c[3];f zz=1e9;int hit=0; // 1 kara 2 su 3 bina
+   if(!sky&&zmax>0){f h=k->pz+sl*z,g=mx(HD(k->px+dx*z,k->py+dy*z,z),k->sea);f lo=z;while(h>g){lo=z;z+=mx(.10f,mn(z*.004f+(h-g)*.25f,60));if(z>zmax||(sl>0&&h>4200)){sky=1;break;}h=k->pz+sl*z;g=mx(HD(k->px+dx*z,k->py+dy*z,z),k->sea);}
+    if(!sky){if(z>lo){f a=lo,b=z;for(int q=0;q<8;q++){f m=.5f*(a+b);if(k->pz+sl*m>mx(HD(k->px+dx*m,k->py+dy*m,m),k->sea))a=m;else b=m;}z=b;}zz=z;hit=HD(k->px+dx*z,k->py+dy*z,z)<=k->sea+.02f?2:1;}}
+   if(k->mode==1&&sl<0){zz=(k->sea-k->pz)/sl;hit=2;}
+   f bn[3];int id=-1;if(nb&&sl<.36f){f q=hit?zz:1e9;id=bina(B,nb,k->px,k->py,k->pz,dx,dy,sl,&q,bn);if(id>=0){zz=q;hit=3;}}
+   f x=k->px+dx*zz,y=k->py+dy*zz,h=k->pz+sl*zz;
+   if(hit==3){binaren(k,B+6*id,bn,x,y,h,zz*pa,c);pus(k,zz*vl,h,vx,vy,vz,c);}
+   else if(hit==1){f e=mx(.35f,zz*pa*.9f);f hx=HD(x+e,y,zz),hxm=HD(x-e,y,zz),hy=HD(x,y+e,zz),hym=HD(x,y-e,zz);f nx=(hxm-hx)/(2*e),ny=(hym-hy)/(2*e);f px=zz*pa;
+     f slm=sqrtf(nx*nx+ny*ny);f px2=px*vl*.8f;f gX=0,gY=0,cv=0;{f am=.42f*ss(.12f,.75f,slm)+.05f;f u=x+.55f*h,v=y-.65f*h;f wl=92;for(int o=0;o<9&&wl>2.2f*px2;o++,wl*=.47f){f F=1/wl;f fd=ss(2.2f*px2,5*px2,wl);f d[2];f q=nzd(u*F+o*7.3f,v*F+o*3.1f,d);f rg=(q>.5f?-1:1)*1.f;gX+=am*fd*(d[0]*.5f+rg*d[0]*.5f);gY+=am*fd*(d[1]*.5f+rg*d[1]*.5f);cv+=fd*(fabsf(q-.5f)-.22f)*.30f;}}
+     f sx=nx-gX,sy_=ny-gY;f slp=sqrtf(sx*sx+sy_*sy_);
+     f n1=fbm(x*.004f,y*.004f,6),n2=fbm(x*.06f+9,y*.06f,5);f sn=mn(k->snow,1)*ss(k->snh-160,k->snh+160,h+(n1-.5f)*420)*ss(1.32f*k->snow,.86f*k->snow,slp*.55f+slm*.45f+(n2-.5f)*.5f+(n1-.45f)*.8f);nx-=gX*(1-.82f*sn);ny-=gY*(1-.82f*sn);
+     f nn=1/sqrtf(1+nx*nx+ny*ny);nx*=nn;ny*=nn;f gx=x/CELL,gy=y/CELL;f sh=bil(SH,gx,gy),ao=bil(AO,gx,gy);f nl=mx(0,nx*k->key[0]+ny*k->key[1]+nn*k->key[2]);
+     f str=.5f+.5f*sinf(h*.12f+n1*16);f va=.55f+.75f*n1+.45f*(n2-.5f)+.10f*(str-.5f)-cl(cv,-.35f,.35f)*.9f;va=mx(va,.25f);
+     f so=ss(.55f,.28f,slm+(n2-.5f)*.3f)*(1-sn);
+     f nv=mx(.03f,-(nx*vx+ny*vy+nn*vz));f dif=nl*(.8f+.2f/(.35f+nv+nl)*.9f);f hhx=k->key[0]-vx,hhy=k->key[1]-vy,hhz=k->key[2]-vz;f hl=1/sqrtf(hhx*hhx+hhy*hhy+hhz*hhz);f nh=mx(0,(nx*hhx+ny*hhy+nn*hhz)*hl);f sp=powf(nh,24)*.10f*(sn+k->wet*.15f)+powf(nh,120)*.06f*k->wet*n2;
+     f gr=1;if(px<.05f)gr=1+(hf((int)floorf(x*40),(int)floorf(y*40),5)-.5f)*.25f*(1-ss(.012f,.05f,px));
+     f bo=mx(0,.5f-.5f*nl)*.06f;for(int p=0;p<3;p++){f al=(k->rock[p]*(1-so)+k->soil[p]*so)*va*gr;al=al*(1-sn)+sn*(p==2?.90f:p==1?.87f:.85f)*(.93f+.12f*n2);c[p]=al*(k->keyc[p]*(dif*sh+bo)+k->amb[p]*ao*(.55f+.45f*nn)*(sn>0?1+.0f*sn:1))+k->keyc[p]*sp*sh;}
+     pus(k,zz*vl,h,vx,vy,vz,c);}
+   else if(hit==2){f D=zz*vl;f fp=D*pa;f gz=mx(.004f,-vz);c[0]=c[1]=c[2]=0;const int NS=6;for(int q=0;q<NS;q++){f o=((q+hf(X,Y*7+q,11))/NS-.5f)*fp/gz;f sx=x+vx/mx(.05f,sqrtf(vx*vx+vy*vy))*o,sy=y+vy/mx(.05f,sqrtf(vx*vx+vy*vy))*o;f s[2]={0,0},var=0;f lv0=log2f(mx(fp*1.6f+fabsf(fp/gz)/NS*.5f,1e-3f)/(WL[0]/WN)),lv1=log2f(mx(fp*1.6f+fabsf(fp/gz)/NS*.5f,1e-3f)/(WL[1]/WN));ws(0,sx,sy,lv0,s,&var);ws(1,sx+31,sy+17,lv1,s,&var);
+      f u1=hf(X*3+q,Y,(int)(k->t*30)+5),u2=hf(X,Y*3+q,(int)(k->t*30)+6);f rg=sqrtf(-1.f*logf(mx(u1,1e-5f))*var*.55f);f gx=s[0]+rg*cosf(6.283f*u2),gy=s[1]+rg*sinf(6.283f*u2);f nn=1/sqrtf(1+gx*gx+gy*gy),nx=-gx*nn,ny=-gy*nn;f cs=-(vx*nx+vy*ny+vz*nn);if(cs<.02f)cs=.02f;f rx=vx+2*cs*nx,ry=vy+2*cs*ny,rz=vz+2*cs*nn;if(rz<.002f)rz=mx(.002f,-rz*.4f);
+      f fr=.02f+.98f*powf(1-mn(1,cs+sqrtf(var)*.25f),5);f ec[3];int bi=-1;f bn2[3],bq=1e9;if(nb&&rz<.33f*sqrtf(rx*rx+ry*ry)&&ry<0)bi=bina(B,nb,sx,sy,k->sea,rx,ry,rz,&bq,bn2);if(bi>=0){binaren(k,B+6*bi,bn2,sx+rx*bq,sy+ry*bq,k->sea+rz*bq,2.5f,ec);pus(k,bq,rz*bq,rx,ry,rz,ec);}else env(k,rx,ry,rz,.004f+sqrtf(var)*.12f,0,ec);
+      f fo=k->wet*ss(.20f,.42f,sqrtf(s[0]*s[0]+s[1]*s[1])*.8f+(fbm(sx*.25f,sy*.25f,4)-.5f)*.35f);for(int p=0;p<3;p++){f dp=(p==0?.0035f:p==1?.018f:.024f)*(k->amb[p]*1.2f+k->keyc[p]*.25f*mx(.1f,k->key[2]));f v=ec[p]*fr+dp*(1-fr);v=v*(1-fo)+fo*.6f*(k->amb[p]*.8f+k->keyc[p]*.35f);c[p]+=v/NS;}}
+     pus(k,D,0,vx,vy,vz,c);}
+   else{env(k,vx,vy,vz,pa,1,c);if(k->fog>0||1){f vv=mx(vz,.004f);f o=k->fog*k->fogh/vv*expf(-k->pz/k->fogh)*.6f;f T=expf(-mn(o,6));if(T<.99f){K q=*k;q.cov=0;q.starI=0;q.ringI=0;q.sr=0;f hc[3];f l=1/sqrtf(vx*vx+vy*vy+.0025f);env(&q,vx*l,vy*l,.05f*l,.01f,0,hc);for(int p=0;p<3;p++)c[p]=c[p]*T+(hc[p]*.9f+k->amb[p]*.1f+k->keyc[p]*.02f)*(1-T);}}}
+   f*o=out+3*(Y*W+X);o[0]=c[0];o[1]=c[1];o[2]=c[2];dep[Y*W+X]=hit?zz:1e9;}}}
+// ---- dikili taslar
+typedef struct{f x,y,z,yaw,tilt,w,t,h,seed;}TS_;
+static inline f ln(f x,f y,f z){return sqrtf(x*x+y*y+z*z);}
+static inline f rbx(f x,f y,f z,f a,f b,f c,f r){f X=fabsf(x)-a+r,Y=fabsf(y)-b+r,Z=fabsf(z)-c+r;return ln(mx(X,0),mx(Y,0),mx(Z,0))+mn(mx(X,mx(Y,Z)),0)-r;}
+static f tas(const TS_*q,f X,f Y,f Z,int det){f a=X-q->x,b=Y-q->y,c=Z-q->z;f cs=cosf(q->yaw),sn=sinf(q->yaw);f u=a*cs+b*sn,v=-a*sn+b*cs;f ct=cosf(q->tilt),st=sinf(q->tilt);f U=u*ct-c*st,C=u*st+c*ct;C-=q->h*.5f;f tp=1-.16f*(C/q->h+.5f);f s=q->seed*13.1f;
+ f w=q->w*tp*(1+.22f*(n3(C/q->h*2.2f+s,.5f,s)-.5f)),t=q->t*tp*(1+.22f*(n3(C/q->h*2.6f+s,4.5f,s)-.5f));f d=rbx(U,v,C-.10f*q->h*0,w,t,q->h*.5f,mn(w,t)*.42f);if(d>q->w)return d*.8f;f i=1/q->w;
+ d+=q->w*.34f*(f3(U*i*.9f+s,v*i*.9f,C*i*.55f+s,3)-.44f);if(det){f g=f3(U*i*4+s,v*i*4,C*i*2.2f,4)-.47f;d+=q->w*.10f*g+q->w*.022f*(f3(U*i*21,v*i*21,C*i*15+s,3)-.44f);f cr=fabsf(f3(U*i*1.3f+s*2,v*i*1.3f+9,C*i*.8f,3)-.44f);d+=q->w*.05f*ss(.03f,0,cr);}return d*.72f;}
+void taslar(const K*k,const TS_*S,int ns,int W,int Hh,f*im,f*dep){f cy=cosf(k->yaw),sy=sinf(k->yaw);
+ for(int Y=0;Y<Hh;Y++)for(int X=0;X<W;X++){f la=(X+.5f-W*.5f)/k->foc,sl=(k->hor-Y-.5f)/k->foc;f dx=cy+sy*la,dy=sy-cy*la;f vl=sqrtf(1+la*la+sl*sl);f vx=dx/vl,vy=dy/vl,vz=sl/vl;f*o=im+3*(Y*W+X);f best=dep[Y*W+X]*vl,zg=best;int id=-1;
+  for(int s=0;s<ns;s++){const TS_*q=S+s;f a=q->x-k->px,b=q->y-k->py,c=q->z+q->h*.5f-k->pz;f tc=a*vx+b*vy+c*vz;f d2=a*a+b*b+c*c-tc*tc;f R=ln(q->h*.5f,q->w,q->t)*1.15f;if(d2>R*R)continue;f hw=sqrtf(R*R-d2);f t=mx(.5f,tc-hw),te=mn(best,tc+hw);for(int i=0;i<110&&t<te;i++){f d=tas(q,k->px+vx*t,k->py+vy*t,k->pz+vz*t,1);if(d<t/k->foc*.4f){best=t;id=s;break;}t+=d;}}
+  if(id<0){if(dep[Y*W+X]<900){f x=k->px+vx*zg,y=k->py+vy*zg,h=k->pz+vz*zg+.1f;f sh=1,oc=1;for(int s=0;s<ns;s++){const TS_*q=S+s;f a=q->x-x,b=q->y-y,c=q->z+q->h*.5f-h;f tc=a*k->key[0]+b*k->key[1]+c*k->key[2];f d2=a*a+b*b+c*c-tc*tc;f R=q->h*.8f;f g=mx(0,ln(a,b,0)-q->w)/(q->w*1.6f);if(g<1)oc=mn(oc,.35f+.65f*g);if(tc<-R||d2>R*R)continue;f t=mx(.2f,tc-R);for(int i=0;i<36&&t<tc+R;i++){f d=tas(q,x+k->key[0]*t,y+k->key[1]*t,h+k->key[2]*t,0);sh=mn(sh,cl(.5f+d/(t*.10f+.2f)*.5f,0,1));if(sh<.02f)break;t+=mx(.25f,d);}}
+     f T=expf(-zg*(k->ext+k->fog*.6f));f m=(1-(1-sh)*.72f*T)*(1-(1-oc)*T);for(int p=0;p<3;p++)o[p]*=m;}continue;}
+  const TS_*q=S+id;f x=k->px+vx*best,y=k->py+vy*best,h=k->pz+vz*best;f e=mx(best/k->foc*.8f,q->w*.004f);f d0=tas(q,x,y,h,1);f nx=tas(q,x+e,y,h,1)-d0,ny=tas(q,x,y+e,h,1)-d0,nn=tas(q,x,y,h+e,1)-d0;f l=1/sqrtf(nx*nx+ny*ny+nn*nn+1e-12f);nx*=l;ny*=l;nn*=l;
+  f nl=mx(0,nx*k->key[0]+ny*k->key[1]+nn*k->key[2]),sh=1;if(nl>0)for(int s=0;s<ns&&sh>.02f;s++){const TS_*r=S+s;f a=r->x-x,b=r->y-y,c=r->z+r->h*.5f-h;f tc=a*k->key[0]+b*k->key[1]+c*k->key[2];f d2=a*a+b*b+c*c-tc*tc;f R=r->h*.7f;if(tc<-R||d2>R*R)continue;f t=mx(r->w*.08f,tc-R);for(int i=0;i<26&&t<tc+R;i++){f d=tas(r,x+nx*e*3+k->key[0]*t,y+ny*e*3+k->key[1]*t,h+nn*e*3+k->key[2]*t,0);sh=mn(sh,cl(d/(t*.09f),0,1));if(sh<.02f)break;t+=mx(r->w*.05f,d);}}
+  f ao=0,am=1;for(int i=1;i<=4;i++){f r=q->w*.10f*i*i*.6f;ao+=am*(r-tas(q,x+nx*r,y+ny*r,h+nn*r,0))/r;am*=.5f;}ao=cl(1-ao*.45f,.12f,1);ao*=.45f+.55f*ss(0,q->h*.3f,h-q->z);f i=1/q->w;f n1=f3(x*i*.8f,y*i*.8f,h*i*.8f,5),n2=f3(x*i*6,y*i*6,h*i*6,4);f sn=mn(k->snow,1)*ss(.45f,.8f,nn+(n2-.45f)*.5f);
+  f li=ss(.52f,.62f,n1*.6f+n2*.42f)*.5f;for(int p=0;p<3;p++){f al=(p==0?.21f:p==1?.205f:.20f)*(.45f+1.2f*n1)*(.75f+.55f*n2);al=al*(1-li)+li*(p==0?.26f:p==1?.27f:.20f);al=al*(1-sn)+sn*.85f;o[p]=al*(k->keyc[p]*nl*sh+k->amb[p]*ao*(.6f+.4f*nn));}pus(k,best,h,vx,vy,vz,o);dep[Y*W+X]=best/vl;}}
+// ---- uzay: Dunya + halka + kayalar. A: [renk*3,bulut,su,gece] 4096x2048 float
+static const f*ET;static const f*MT;static int MW,MH;void doku(const f*e,const f*m,int w,int h){ET=e;MT=m;MW=w;MH=h;}
+static void et(f u,f v,f*o){u=(u-floorf(u))*4096;v=cl(v*2048-.5f,0,2046.9f);int i=u,j=v;u-=i;v-=j;int a=i&4095,b=(i+1)&4095;const f*p=ET+6*(j*4096+a),*q=ET+6*(j*4096+b),*r=ET+6*((j+1)*4096+a),*s=ET+6*((j+1)*4096+b);for(int c=0;c<6;c++)o[c]=(p[c]*(1-u)+q[c]*u)*(1-v)+(r[c]*(1-u)+s[c]*u)*v;}
+void uzay(const f*P,const f*Rg,const f*Up,const f*Fw,const f*S,f foc,f lon,int W,int Hh,f sI,f rI,f*out){
+ for(int Y=0;Y<Hh;Y++)for(int X=0;X<W;X++){f a=(X+.5f-W*.5f)/foc,b=(Hh*.5f-Y-.5f)/foc;f d[3];f l=1/sqrtf(1+a*a+b*b);for(int p=0;p<3;p++)d[p]=(Fw[p]+a*Rg[p]+b*Up[p])*l;f c[3]={0,0,0};
+  if(STAR){f u=(atan2f(d[1],d[0])/6.28319f+.5f)*SW,w=(.5f-asinf(cl(d[2],-1,1))/3.14159f)*SHh;int i=u,j=w;i=((i%SW)+SW)%SW;j=cl(j,0,SHh-2);int i1=(i+1)%SW;u-=floorf(u);w-=floorf(w);f s=(STAR[j*SW+i]*(1-u)+STAR[j*SW+i1]*u)*(1-w)+(STAR[(j+1)*SW+i]*(1-u)+STAR[(j+1)*SW+i1]*u)*w;c[0]=c[1]=c[2]=s*sI;}
+  f B=P[0]*d[0]+P[1]*d[1]+P[2]*d[2],C=P[0]*P[0]+P[1]*P[1]+P[2]*P[2];f D=B*B-C+1;f te=1e9;f cr=sqrtf(mx(0,C-B*B));
+  f fo=1/foc*sqrtf(C);if(B<0){f ins=cl((1-cr)/fo+.5f,0,1);if(ins>0){f t=-B-sqrtf(mx(D,0));te=t;f n[3]={P[0]+d[0]*t,P[1]+d[1]*t,P[2]+d[2]*t};f nl=n[0]*S[0]+n[1]*S[1]+n[2]*S[2];f A[6],A2[6];f u=atan2f(n[1],n[0])/6.28319f+lon,v=.5f-asinf(cl(n[2],-1,1))/3.14159f;et(u,v,A);et(u-S[1]*.0014f,v+S[2]*.0016f,A2);f ca=powf(cl(A[3]*1.15f-.04f,0,1),1.15f);
+     f rs=1;if(n[2]*S[2]<0){f q=-n[2]/S[2];f x=n[0]+S[0]*q,y=n[1]+S[1]*q;f r=sqrtf(x*x+y*y);if(r>R0_&&r<R1_){f kk=RN/(R1_-R0_);f ta=(pre(RT,(r+.004f-R0_)*kk)-pre(RT,(r-.004f-R0_)*kk))/(.008f*kk);rs=expf(-ta*1.1f)*.93f+.07f;}}
+     f mv=mx(.02f,-(n[0]*d[0]+n[1]*d[1]+n[2]*d[2]));f df=mx(0,nl)*rs;f hx[3];f hl=0;for(int p=0;p<3;p++){hx[p]=S[p]-d[p];hl+=hx[p]*hx[p];}hl=1/sqrtf(hl);f nh=mx(0,(n[0]*hx[0]+n[1]*hx[1]+n[2]*hx[2])*hl);f sp=(powf(nh,300)*1.2f+powf(nh,50)*.16f)*A[4]*(1-ca)*rs*(nl>0);
+     f hz=powf(1-mv,2.8f)+.05f;for(int p=0;p<3;p++){f al=A[p]*1.25f+(p==2?.016f:p==1?.006f:.0015f)*A[4];f sc=p==0?1:p==1?.55f+.45f*cl(nl*4,0,1):.32f+.68f*cl(nl*3,0,1);f cs=(1-.40f*cl(A2[3]-A[3]*.3f,0,1));f e=(al*df*cs*(1-ca)+ca*.92f*mx(0,nl)*rs*(.74f+.3f*cl(1-(A2[3]-A[3])*1.7f,0,1.5f)))*sc*2+sp*(p==0?1:p==1?.86f:.66f);f ac=p==0?.17f:p==1?.40f:.95f;e=e*(1-.55f*hz)+hz*ac*cl(nl*1.5f+.12f,0,1)*(.35f+.65f*rs);
+       e+=A[5]*(1-ca*.7f)*(1-ss(-.08f,.08f,nl))*(p==0?1.f:p==1?.63f:.27f)*1.2f;c[p]=c[p]*(1-ins)+e*ins;}}
+    if(ins<1){f al=mx(0,cr-1);f t=-B;f q[3]={P[0]+d[0]*t,P[1]+d[1]*t,P[2]+d[2]*t};f Lr=cl((q[0]*S[0]+q[1]*S[1]+q[2]*S[2])/cr*1.6f+.35f,0,1);f g=(expf(-al/.011f)*.95f+expf(-al/.035f)*.14f)*(1-ins)*Lr;c[0]+=g*.2f;c[1]+=g*.46f;c[2]+=g;}}
+  f rc[3],t;f tau=halka(P,d,S,1/foc,rc,&t);if(tau>0&&t<te){f n=ss(.0f,.05f,t);f op=1-expf(-tau*mn(4,.35f/mx(.02f,fabsf(d[2]))));for(int p=0;p<3;p++)c[p]=c[p]*(1-op*n)+rc[p]*rI*n;}
+  f*o=out+3*(Y*W+X);for(int p=0;p<3;p++)o[p]=c[p];}}
+static f mt(f u,f v){u-=floorf(u);v-=floorf(v);u*=MW-1.01f;v*=MH-1.01f;int i=u,j=v;u-=i;v-=j;const f*p=MT+j*MW+i;return (p[0]*(1-u)+p[1]*u)*(1-v)+(p[MW]*(1-u)+p[MW+1]*u)*v;}
+static f kd(f x,f y,f z,f s,int det){f r=ln(x*(1+.35f*hf(s,1,3)),y*(1+.55f*hf(s,2,3)),z*(1+.25f*hf(s,3,3)));f d=r-.80f;d+=.62f*(n3(x*1.25f+s*3.7f+50,y*1.25f+50,z*1.25f+s+50)-.5f)+.26f*(n3(x*2.9f+s+50,y*2.9f+50,z*2.9f+50)-.5f);
+ for(int c=0;c<5;c++){f th=hf(s,c,11)*6.28f,cz=hf(s,c,12)*2-1,R=.16f+.22f*hf(s,c,13);f q=sqrtf(1-cz*cz)*.86f;f e=ln(x-q*cosf(th),y-q*sinf(th),z-cz*.86f);d+=R*.42f*ss(R,R*.25f,e)-R*.13f*ss(R*.45f,0,fabsf(e-R*1.06f));}
+ if(det)d+=.10f*(f3(x*7+s+50,y*7+50,z*7+50,4)-.47f);return d*.55f;}
+// Q: x(sag) y(yukari) z(ileri) yaricap, donus acisi ax,ay, tohum
+void kayalar(const f*Q,int n,const f*L,const f*E,f foc,int W,int Hh,f sI,f*im,f*zb,f cxx,f cyy){for(int i=0;i<n;i++){const f*q=Q+7*i;if(q[2]<q[3]*1.3f)continue;f R=q[3]*1.35f;f sx=cxx+foc*q[0]/q[2],sy=cyy-foc*q[1]/q[2],sr=foc*R/q[2]*1.08f+1;int x0=mx(0,sx-sr),x1=mn(W-1,sx+sr),y0=mx(0,sy-sr),y1=mn(Hh-1,sy+sr);if(sr<1.0f)continue;f ca=cosf(q[4]),sa=sinf(q[4]),cb=cosf(q[5]),sb=sinf(q[5]);
+#define ROT(a,b,c,A,B,C) {f _x=(a)*ca+(c)*sa,_z=-(a)*sa+(c)*ca;A=_x;B=(b)*cb-_z*sb;C=(b)*sb+_z*cb;}
+  f lx,ly,lz,ex,ey,ez;ROT(L[0],L[1],L[2],lx,ly,lz);ROT(E[0],E[1],E[2],ex,ey,ez);
+  for(int Y=y0;Y<=y1;Y++)for(int X=x0;X<=x1;X++){f a=(X+.5f-cxx)/foc,b=(cyy-Y-.5f)/foc;f l=1/sqrtf(1+a*a+b*b);f dx,dy,dz,ox,oy,oz;ROT(a*l,b*l,l,dx,dy,dz);ROT(-q[0]/q[3],-q[1]/q[3],-q[2]/q[3],ox,oy,oz);f tc=-(ox*dx+oy*dy+oz*dz);f d2=ox*ox+oy*oy+oz*oz-tc*tc;if(d2>1.8f)continue;f hw=sqrtf(1.8f-d2);f t=tc-hw,te=tc+hw;int hit=0;f md=1e9;f pf=tc/foc;for(int s=0;s<60&&t<te;s++){f d=kd(ox+dx*t,oy+dy*t,oz+dz*t,q[6],1);if(d<md)md=d;if(d<pf*.3f){hit=1;break;}t+=d;}
+   f Z=t*q[3]*l;if(!hit||Z>zb[Y*W+X])continue;f x=ox+dx*t,y=oy+dy*t,z=oz+dz*t;f e=mx(.006f,pf);f d0=kd(x,y,z,q[6],1);f nx=kd(x+e,y,z,q[6],1)-d0,ny=kd(x,y+e,z,q[6],1)-d0,nn=kd(x,y,z+e,q[6],1)-d0;f m=1/sqrtf(nx*nx+ny*ny+nn*nn+1e-14f);nx*=m;ny*=m;nn*=m;
+   f nl=mx(0,nx*lx+ny*ly+nn*lz),sh=1;if(nl>0&&sr>14){f u=.07f;for(int s=0;s<16;s++){f d=kd(x+nx*.02f+lx*u,y+ny*.02f+ly*u,z+nn*.02f+lz*u,q[6],0);sh=mn(sh,cl(d/(u*.30f)+.22f,0,1));if(sh<.02f)break;u+=mx(.04f,d);if(u>1.4f)break;}}
+   f wx=nx*nx,wy=ny*ny,wz=nn*nn;f tx=wx*mt(y*.21f+q[6]*.13f,z*.21f)+wy*mt(x*.21f+q[6]*.13f,z*.21f)+wz*mt(x*.21f+q[6]*.13f,y*.21f);f al=.10f+.42f*tx*tx;f am=.02f+.10f*mx(0,nx*ex+ny*ey+nn*ez);f fg=expf(-q[2]*.0012f);
+   f*o=im+3*(Y*W+X);f cc[3]={1.06f,.96f,.84f},ec[3]={.35f,.60f,1.f};for(int p=0;p<3;p++)o[p]=(al*cc[p]*(sI*nl*sh+am*ec[p]*sI*.5f))*fg+(1-fg)*.12f*cc[p];zb[Y*W+X]=Z;}}}
