@@ -21,3 +21,12 @@ Dikey 1080x1920, 30 fps, 30-45 sn, H.264 + AAC, 100 MB altı. Her bölüm "Ya ..
 - İlginçlik: her bölümde şaşırtan bir unsur olsun; kanal sahibi Anunnaki ve benzeri kadim, mitolojik dev figürleri örnek verdi (003'te heykel olarak kullanıldı). Mitoloji "anlatılır, inanılır" diye verilir, gerçek ya da bilim gibi sunulmaz. Aynı heykeller her bölümde tekrarlanmaz.
 - Onayladığı öğeler: turuncu kum tonu, yavaş kamera, kum fırtınası, derin uğultulu bas.
 - Araçlar: uretim/003/heykel.c (col.c'yi içerir; kum, arazi, toz fırtınası, taş heykel) gcc -O3 -march=native -ffast-math -shared -fPIC -o heykel.so heykel.c -lm ile derlenir, COL=heykel.so; cl.py sarmalar, kurgu.py insan silüeti ve renk işlemini içerir.
+
+## GERÇEK GÖRÜNTÜ KURALI (kanal sahibinin geri bildirimi, 31 Aralık 2026; 007'den itibaren geçerli, yukarıdaki bütün görüntü ve süre kurallarının önündedir)
+006 için söyledikleri: görüntü animasyon gibi, ilgi çekici değil; insan figürleri çizgi film karakteri gibi; lavlar daha ayrıntılı olmalıydı; videolar biraz daha uzun olsun; özellikle HD ve gerçeğinden farksız olsun.
+- Çekimlerin temeli GERÇEK video ve fotoğraftır. Kaynaklar (ağ izni varsa): images-api.nasa.gov / images-assets.nasa.gov, www.usgs.gov, commons.wikimedia.org / upload.wikimedia.org. Yalnızca kamu malı, CC0 ya da CC BY (ticari kullanıma ve değişikliğe açık); her klibin lisansı ve yapımcısı KAYNAK.md'ye ve açıklamaya yazılır. En az 1080 piksel genişliğe yetecek kaynak seç; küçük kaynağı büyütme.
+- Kodla yapılan iş yalnızca gerçek görüntünün üstüne eklenen etkilerdir (renk, pus, kül, birleştirme). uretim/001-006'daki gibi baştan sona hesaplanmış sahne kullanılmaz.
+- Elle çizilen insan silüeti (sahne.py `kisi`) KULLANILMAZ. İnsan ancak gerçek çekimde, tanınmayacak uzaklıkta ya da arkadan görünür; yoksa insansız anlat.
+- Yakın ayrıntı çekimi şart: her bölümde konunun dokusunu gösteren en az 3 yakın plan (ör. akan lav, çatlayan kabuk, buhar).
+- Süre 50-59 sn; 10-14 kısa ve hareketli çekim. 1080x1920, 12 Mbps civarı, 90 MB altı.
+- Gerçek görüntüye ulaşılamıyorsa bölüm yayınlanmaz; kanal sahibine eksik olan izin bildirilir.
