@@ -30,3 +30,5 @@ Dikey 1080x1920, 30 fps, 30-45 sn, H.264 + AAC, 100 MB altı. Her bölüm "Ya ..
 - Yakın ayrıntı çekimi şart: her bölümde konunun dokusunu gösteren en az 3 yakın plan (ör. akan lav, çatlayan kabuk, buhar).
 - Süre 50-59 sn; 10-14 kısa ve hareketli çekim. 1080x1920, 12 Mbps civarı, 90 MB altı.
 - Gerçek görüntüye ulaşılamıyorsa bölüm yayınlanmaz; kanal sahibine eksik olan izin bildirilir.
+- Erişim denemesi (31 Aralık 2026): images-api/images-assets.nasa.gov AÇIK (4K-8K fotoğraf, 4K ISS videosu: jsc2022m000172_Earth_in_4K_Expedition_65_Edition; ffmpeg -ss ile yalnızca gereken bölümü çek). commons.wikimedia.org arama AÇIK, ama upload.wikimedia.org büyük dosyada 429 veriyor ("less disruptive approach"): zorlama, tekrar tekrar deneme. www.usgs.gov 403. Bu yüzden Wikimedia/USGS dosyası gerekiyorsa kanal sahibinden iste; kendi kendine çalışan bölümlerde NASA görüntüsüyle anlatılabilen konu seç.
+- Doğrulanmış gerçek patlama fotoğrafları (NASA, kamu malı): iss005e19024 (Etna 2002), iss013e24184 (Cleveland 2006), iss020e009048 (Sarıçev 2009), iss036e002105 (Pavlof 2013).
